@@ -1059,9 +1059,14 @@ export function DriveApp({ view, folderId, query = "" }: { view: DriveView; fold
         <section className="dv-uploads" aria-label="Uploads">
           <header className="dv-uploads__head">
             <strong>
-              {activeUploads
-                ? `Uploading ${activeUploads} item${activeUploads === 1 ? "" : "s"}`
-                : `${uploads.filter((u) => u.status === "done").length} upload${uploads.filter((u) => u.status === "done").length === 1 ? "" : "s"} complete`}
+              {(() => {
+                if (activeUploads) return `Uploading ${activeUploads} item${activeUploads === 1 ? "" : "s"}`;
+                const done = uploads.filter((u) => u.status === "done").length;
+                const failed = uploads.filter((u) => u.status === "error").length;
+                if (failed && !done) return `${failed} upload${failed === 1 ? "" : "s"} failed`;
+                if (failed) return `${done} uploaded, ${failed} failed`;
+                return `${done} upload${done === 1 ? "" : "s"} complete`;
+              })()}
             </strong>
             <button type="button" className="dv-iconbtn dv-iconbtn--sm dv-iconbtn--light" aria-label={uploadsCollapsed ? "Expand" : "Collapse"} onClick={() => setUploadsCollapsed((v) => !v)}>
               <IconChevronDown size={18} className={uploadsCollapsed ? "dv-flip" : ""} />

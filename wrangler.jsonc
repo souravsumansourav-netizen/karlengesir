@@ -21,6 +21,10 @@
 		"STORAGE_PROVIDER": "b2",
 		"STORAGE_QUOTA_GB": "9.5"
 	},
+	// Keep request logs (with errors) in the Cloudflare dashboard → Observability.
+	"observability": {
+		"enabled": true
+	},
 	"assets": {
 		"directory": ".open-next/assets",
 		"binding": "ASSETS"
