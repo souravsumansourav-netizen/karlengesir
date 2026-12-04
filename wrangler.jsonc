@@ -7,6 +7,20 @@
 		"nodejs_compat",
 		"global_fetch_strictly_public"
 	],
+	// Plain (non-secret) runtime variables. Keep in sync with the Cloudflare dashboard.
+	// Secrets — SUPABASE_SERVICE_ROLE_KEY and B2_APPLICATION_KEY — are set only in the
+	// dashboard (Encrypt) or via `wrangler secret put`, never in this file.
+	"vars": {
+		"B2_BUCKET": "suman-file-share-2026",
+		"B2_ENDPOINT": "s3.us-east-005.backblazeb2.com",
+		"B2_KEY_ID": "00545f0050660890000000001",
+		"B2_REGION": "us-east-005",
+		"MAX_FILE_SIZE_MB": "500",
+		"NEXT_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_fVYYTzb_z23E5mf_sv000g_R62bBNdg",
+		"NEXT_PUBLIC_SUPABASE_URL": "https://fkoyahvizzyvnugdpogh.supabase.co",
+		"STORAGE_PROVIDER": "b2",
+		"STORAGE_QUOTA_GB": "9.5"
+	},
 	"assets": {
 		"directory": ".open-next/assets",
 		"binding": "ASSETS"
