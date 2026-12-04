@@ -2,9 +2,13 @@ import { createClient } from "@supabase/supabase-js";
 import type { Database } from "../database.types";
 import { getEnvVar } from "../env";
 
+let _admin: ReturnType<typeof createClient<Database>> | null = null;
+
 // Server-only Supabase client with service-role permissions
-// Bypasses RLS to insert validated file records and manage admin tasks
+// Bypasses RLS to insert validated file records and manage admin tasks.
+// Created once per Worker isolate and reused — building a client costs CPU.
 export function createAdminClient() {
+  if (_admin) return _admin;
   const supabaseUrl = getEnvVar(
     "NEXT_PUBLIC_SUPABASE_URL",
     "SUPABASE_URL"
@@ -27,12 +31,13 @@ export function createAdminClient() {
     );
   }
 
-  return createClient<Database>(supabaseUrl, serviceRoleKey, {
+  _admin = createClient<Database>(supabaseUrl, serviceRoleKey, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
     },
   });
+  return _admin;
 }
 
 // Lazy getter function for request-time access

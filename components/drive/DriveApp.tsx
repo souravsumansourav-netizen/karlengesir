@@ -160,8 +160,18 @@ export function DriveApp({ view, folderId, query = "" }: { view: DriveView; fold
   /* ── data ── */
 
   const loadMe = useCallback(() => {
-    api<DriveMe>("/api/drive/me").then(setMe).catch(() => {});
-  }, []);
+    fetch("/api/drive/me")
+      .then(async (res) => {
+        if (res.status === 401) {
+          // Session no longer valid (e.g. signed out elsewhere): clear it and sign in again.
+          await createClient().auth.signOut({ scope: "local" }).catch(() => {});
+          router.replace(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+          return;
+        }
+        if (res.ok) setMe(await res.json());
+      })
+      .catch(() => {});
+  }, [router]);
 
   const load = useCallback(async () => {
     setLoadError(null);

@@ -1,20 +1,22 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import type { User } from "@supabase/supabase-js";
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { fetchUser, readSession } from "./edge";
 
 export interface SessionInfo {
   user: User;
-  fullAccess: boolean;
 }
 
-/** Current signed-in user from the request cookies, or null. */
+/**
+ * Current signed-in user from the request cookies, or null.
+ * Verifies the access token with Supabase Auth via a single fetch (no SDK setup).
+ * The middleware refreshes expired tokens before the request reaches a route.
+ */
 export async function getSessionUser(): Promise<User | null> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  return user ?? null;
+  const session = readSession((await cookies()).getAll());
+  if (!session) return null;
+  return fetchUser<User>(session.access_token);
 }
 
 /** Full access = row in `admins` (home page, Notes Board, Drive and Admin panel). */
@@ -33,5 +35,5 @@ export async function requireUser(): Promise<SessionInfo | NextResponse> {
   if (!user) {
     return NextResponse.json({ error: "Please sign in." }, { status: 401 });
   }
-  return { user, fullAccess: await hasFullAccess(user.id) };
+  return { user };
 }
