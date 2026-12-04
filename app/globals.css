@@ -1940,3 +1940,100 @@ html, body { overflow-x: clip; }
 
 @media (max-width: 640px) { .hero { padding: 3.5rem 0 3rem; } }
 @media (prefers-reduced-motion: reduce) { .hero::before { animation: none; } }
+
+/* ── Auth (sign in / create account) ── */
+.auth {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  overflow-y: auto;
+  background: var(--bg);
+}
+.auth__glow {
+  position: fixed;
+  inset: -10%;
+  z-index: 0;
+  background:
+    radial-gradient(40% 50% at 10% 70%, rgba(178, 132, 255, 0.9) 0%, transparent 70%),
+    radial-gradient(35% 45% at 40% 100%, rgba(255, 105, 235, 0.8) 0%, transparent 70%),
+    radial-gradient(40% 50% at 80% 80%, rgba(255, 168, 64, 0.85) 0%, transparent 70%),
+    radial-gradient(40% 55% at 100% 30%, rgba(255, 214, 90, 0.9) 0%, transparent 70%),
+    radial-gradient(45% 40% at 40% 0%, rgba(90, 200, 250, 0.5) 0%, transparent 70%);
+  filter: blur(10px) saturate(1.1);
+  animation: authDrift 24s ease-in-out infinite alternate;
+}
+@keyframes authDrift { from { transform: scale(1) rotate(0deg); } to { transform: scale(1.08) rotate(3deg); } }
+:root:not([data-theme="light"]) .auth__glow, [data-theme="dark"] .auth__glow { opacity: 0.5; }
+.auth__card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 420px;
+  padding: 36px 32px 28px;
+  border-radius: 28px;
+  background: var(--sheet, var(--card-bg));
+  backdrop-filter: saturate(180%) blur(40px);
+  -webkit-backdrop-filter: saturate(180%) blur(40px);
+  border: 0.5px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  text-align: center;
+  animation: sheetIn 500ms var(--ease-out);
+}
+.auth__logo {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 14px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  font-size: 1.6rem;
+  background: linear-gradient(135deg, #0a84ff, #bf5af2);
+  box-shadow: 0 8px 24px rgba(10, 132, 255, 0.35);
+}
+.auth__title { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.035em; line-height: 1.15; }
+.auth__sub { margin-top: 6px; color: var(--text-secondary); font-size: 0.95rem; }
+.auth__seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 22px 0 16px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--bg-secondary);
+}
+.auth__seg button {
+  height: 34px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 500;
+  transition: background 200ms var(--ease), color 200ms var(--ease), box-shadow 200ms var(--ease);
+}
+.auth__seg button.is-active { background: var(--card-bg); color: var(--text-primary); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14); }
+.auth__form { display: flex; flex-direction: column; gap: 14px; text-align: left; }
+.auth__hint { font-size: 0.78rem; }
+.auth__hint.is-ok { color: var(--success); }
+.auth__hint.is-bad { color: var(--danger); }
+.auth__submit { width: 100%; justify-content: center; min-height: 46px; margin-top: 6px; font-size: 1rem; }
+.auth__msg { margin-bottom: 12px; padding: 10px 14px; border-radius: 12px; font-size: 0.86rem; text-align: left; }
+.auth__msg--error { background: var(--danger-dim); color: var(--danger); }
+.auth__msg--info { background: var(--accent-dim); color: var(--accent); }
+.auth__foot { margin-top: 18px; font-size: 0.88rem; color: var(--text-secondary); }
+.auth__foot .link-text, .auth__legal .link-text { background: none; border: none; font: inherit; cursor: pointer; }
+.auth__legal { margin-top: 8px; font-size: 0.78rem; color: var(--text-muted); }
+@media (prefers-reduced-motion: reduce) { .auth__glow { animation: none; } }
+
+.nav-link--active { color: var(--text-primary); background: var(--accent-dim); }
+
+/* Apple system fills — distinct from the card surface in both themes */
+:root, [data-theme="light"] { --fill: rgba(120, 120, 128, 0.12); --fill-strong: rgba(120, 120, 128, 0.2); --seg-active: #ffffff; }
+[data-theme="dark"], :root:not([data-theme="light"]) { --fill: rgba(118, 118, 128, 0.24); --fill-strong: rgba(118, 118, 128, 0.36); --seg-active: #636366; }
+[data-theme="light"] { --fill: rgba(120, 120, 128, 0.12); --fill-strong: rgba(120, 120, 128, 0.2); --seg-active: #ffffff; }
+.auth__card .form-input, .dv-sheet .form-input, .dv-sheet .form-select { background: var(--fill); }
+.auth__seg { background: var(--fill); }
+.auth__seg button.is-active { background: var(--seg-active); }
