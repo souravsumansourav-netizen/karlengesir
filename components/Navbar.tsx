@@ -1,37 +1,49 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import toast from "react-hot-toast";
 import { useTheme } from "./ThemeProvider";
 import { useAdmin } from "@/hooks/useAdmin";
 import { createClient } from "@/lib/supabase/client";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import toast from "react-hot-toast";
+
+/** Pages that render their own chrome (auth screen, Drive, public share links). */
+const OWN_CHROME = ["/login", "/signup", "/drive", "/s/"];
 
 export function Navbar() {
+  const pathname = usePathname() || "/";
   const { theme, toggle } = useTheme();
   const { isAdmin, user } = useAdmin();
   const router = useRouter();
   const [quotaText, setQuotaText] = useState<string | null>(null);
 
+  const hidden = OWN_CHROME.some((p) => pathname === p || pathname.startsWith(p.endsWith("/") ? p : `${p}/`));
+
   useEffect(() => {
+    if (hidden || !isAdmin) return;
     fetch("/api/quota")
       .then((r) => r.json())
       .then((d) => {
-        if (!d.error) {
-          setQuotaText(`${d.formattedUsed} / ${d.formattedQuota}`);
-        }
+        if (!d.error) setQuotaText(`${d.formattedUsed} / ${d.formattedQuota}`);
       })
       .catch(() => {});
-  }, []);
+  }, [hidden, isAdmin]);
+
+  if (hidden) return null;
 
   const handleLogout = async () => {
-    const supabase = createClient();
-    await supabase.auth.signOut();
+    await createClient().auth.signOut();
     toast.success("Signed out");
-    router.push("/");
+    router.replace("/login");
     router.refresh();
   };
+
+  const link = (href: string, label: string) => (
+    <Link href={href} className={`nav-link ${pathname === href ? "nav-link--active" : ""}`}>
+      {label}
+    </Link>
+  );
 
   return (
     <header className="navbar">
@@ -42,45 +54,24 @@ export function Navbar() {
         </Link>
 
         <nav className="navbar__nav">
-          <Link href="/board" className="nav-link">
-            Notes Board
-          </Link>
+          {isAdmin && link("/", "Files")}
+          {isAdmin && link("/board", "Notes Board")}
+          {link("/drive", "Drive")}
+          {isAdmin && link("/admin", "Admin")}
 
           {quotaText && (
-            <span
-              className="quota-pill"
-              title="Storage quota (Backblaze B2 Free Tier)"
-            >
-              💾 {quotaText}
+            <span className="quota-pill" title="Storage quota (Backblaze B2 Free Tier)">
+              {quotaText}
             </span>
           )}
 
-          {isAdmin && (
-            <Link href="/admin" className="nav-link">
-              Admin Panel
-            </Link>
-          )}
-
-          {user && isAdmin ? (
-            <button
-              type="button"
-              className="btn btn--ghost btn--sm"
-              onClick={handleLogout}
-            >
+          {user && (
+            <button type="button" className="btn btn--ghost btn--sm" onClick={handleLogout}>
               Sign out
             </button>
-          ) : (
-            <Link href="/admin/login" className="nav-link">
-              Admin Login
-            </Link>
           )}
 
-          <button
-            type="button"
-            className="theme-toggle"
-            onClick={toggle}
-            aria-label="Toggle theme"
-          >
+          <button type="button" className="theme-toggle" onClick={toggle} aria-label="Toggle theme">
             {theme === "dark" ? "☀️" : "🌙"}
           </button>
         </nav>

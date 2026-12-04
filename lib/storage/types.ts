@@ -41,6 +41,8 @@ export interface StorageProvider {
     contentType: string;
     sizeBytes: number;
     partSize?: number;
+    /** Files above this size use multipart (default MULTIPART_THRESHOLD_BYTES). */
+    multipartThreshold?: number;
   }): Promise<CreateUploadResult>;
 
   /**

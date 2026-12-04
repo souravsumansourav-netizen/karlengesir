@@ -60,14 +60,16 @@ export class B2Provider implements StorageProvider {
     contentType,
     sizeBytes,
     partSize = MULTIPART_PART_SIZE_BYTES,
+    multipartThreshold = MULTIPART_THRESHOLD_BYTES,
   }: {
     key: string;
     contentType: string;
     sizeBytes: number;
     partSize?: number;
+    multipartThreshold?: number;
   }): Promise<CreateUploadResult> {
-    // If file is smaller than or equal to MULTIPART_THRESHOLD_BYTES (20 MB), use single presigned PUT
-    if (sizeBytes <= MULTIPART_THRESHOLD_BYTES) {
+    // If file is smaller than or equal to the threshold (default 20 MB), use single presigned PUT
+    if (sizeBytes <= multipartThreshold) {
       const command = new PutObjectCommand({
         Bucket: this.bucket,
         Key: key,
