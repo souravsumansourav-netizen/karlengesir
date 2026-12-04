@@ -33,7 +33,7 @@ export interface StorageProvider {
 
   /**
    * Initialize an upload:
-   * Returns a single presigned PUT URL for files <= 100MB,
+   * Returns a single presigned PUT URL for files <= 20MB (MULTIPART_THRESHOLD_BYTES),
    * or an S3 Multipart Upload ID with presigned part URLs for larger files.
    */
   createUpload(params: {

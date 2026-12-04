@@ -9,8 +9,12 @@ export const STORAGE_QUOTA_GB = Number(process.env.NEXT_PUBLIC_STORAGE_QUOTA_GB 
 export const STORAGE_QUOTA_BYTES = Math.floor(STORAGE_QUOTA_GB * 1024 * 1024 * 1024);
 
 // Multipart configuration for Backblaze B2 (S3 compatible)
-// Files <= 100 MB use single presigned PUT; files > 100 MB use multipart upload
-export const MULTIPART_THRESHOLD_BYTES = 100 * 1024 * 1024; // 100 MB
+// Files <= 20 MB use a single presigned PUT; larger files use multipart upload.
+// Kept low on purpose: when the browser can't reach B2 directly (ISP / ad-blocker),
+// uploads fall back to the server proxy. A single-PUT fallback buffers the WHOLE file
+// in the Cloudflare Worker (128 MB memory, 100 MB request-body limit), which fails for
+// files above ~50 MB. Multipart fallback only ever sends 10 MB chunks through the Worker.
+export const MULTIPART_THRESHOLD_BYTES = 20 * 1024 * 1024; // 20 MB
 // Backblaze B2 requires parts to be at least 5 MB (5,242,880 bytes). We use 10 MB chunks:
 export const MULTIPART_PART_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 export const MAX_PARALLEL_UPLOADS = 3;

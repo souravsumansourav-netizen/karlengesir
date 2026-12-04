@@ -65,7 +65,7 @@ export class B2Provider implements StorageProvider {
     sizeBytes: number;
     partSize?: number;
   }): Promise<CreateUploadResult> {
-    // If file is smaller than or equal to 100 MB, use single presigned PUT
+    // If file is smaller than or equal to MULTIPART_THRESHOLD_BYTES (20 MB), use single presigned PUT
     if (sizeBytes <= MULTIPART_THRESHOLD_BYTES) {
       const command = new PutObjectCommand({
         Bucket: this.bucket,
@@ -85,7 +85,7 @@ export class B2Provider implements StorageProvider {
       };
     }
 
-    // For files > 100 MB, use S3 Multipart Upload with 10 MB parts
+    // For larger files, use S3 Multipart Upload with 10 MB parts
     // (B2 minimum part size is 5 MB, last part can be smaller)
     const effectivePartSize = Math.max(partSize, 5 * 1024 * 1024);
     const totalParts = Math.ceil(sizeBytes / effectivePartSize);
