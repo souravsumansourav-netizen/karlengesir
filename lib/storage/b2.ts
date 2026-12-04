@@ -1,15 +1,4 @@
-import {
-  S3Client,
-  PutObjectCommand,
-  CreateMultipartUploadCommand,
-  UploadPartCommand,
-  CompleteMultipartUploadCommand,
-  AbortMultipartUploadCommand,
-  GetObjectCommand,
-  DeleteObjectCommand,
-  ListMultipartUploadsCommand,
-} from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { AwsClient } from "aws4fetch";
 import { MULTIPART_THRESHOLD_BYTES, MULTIPART_PART_SIZE_BYTES } from "../constants";
 import { formatContentDisposition } from "../utils";
 import { getEnvVar } from "../env";
@@ -20,10 +9,58 @@ import type {
   StaleMultipartUpload,
 } from "./types";
 
+/**
+ * Backblaze B2 (S3-compatible API) via aws4fetch.
+ *
+ * aws4fetch is a ~6 KB SigV4 signer built on WebCrypto. It replaces the AWS SDK,
+ * which added megabytes to the Worker bundle and a lot of CPU per request —
+ * important on Cloudflare's free plan (10 ms CPU per request).
+ */
+
+const PRESIGN_SECONDS = 3600;
+
+/** Encode each path segment of an object key (keep the slashes). */
+function encodeKey(key: string): string {
+  return key
+    .split("/")
+    .map((seg) =>
+      encodeURIComponent(seg).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
+    )
+    .join("/");
+}
+
+function xmlValues(xml: string, tag: string): string[] {
+  const re = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, "g");
+  const out: string[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(xml))) out.push(decodeXml(m[1]));
+  return out;
+}
+
+function decodeXml(s: string): string {
+  return s
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+}
+
+function escapeXml(s: string): string {
+  return s.replace(/[<>&'"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" })[c]!);
+}
+
+async function s3Error(res: Response, action: string): Promise<Error> {
+  const body = await res.text().catch(() => "");
+  const code = xmlValues(body, "Code")[0];
+  const message = xmlValues(body, "Message")[0];
+  return new Error(`B2 ${action} failed (${res.status}${code ? ` ${code}` : ""})${message ? `: ${message}` : ""}`);
+}
+
 export class B2Provider implements StorageProvider {
   public readonly name = "b2";
-  private client: S3Client;
-  private bucket: string;
+  private aws: AwsClient;
+  private base: string; // https://endpoint/bucket
 
   constructor() {
     const keyId = getEnvVar("B2_KEY_ID");
@@ -33,26 +70,35 @@ export class B2Provider implements StorageProvider {
     const region = getEnvVar("B2_REGION") || "us-east-005";
 
     if (!keyId || !appKey || !bucket) {
-      // In development or when testing without full credentials, warn
       console.warn(
         "B2Provider initialized without complete credentials (B2_KEY_ID, B2_APPLICATION_KEY, B2_BUCKET)."
       );
     }
-
     if (!endpoint.startsWith("http://") && !endpoint.startsWith("https://")) {
       endpoint = `https://${endpoint}`;
     }
 
-    this.bucket = bucket || "";
-    this.client = new S3Client({
-      endpoint,
+    this.base = `${endpoint.replace(/\/+$/, "")}/${bucket || ""}`;
+    this.aws = new AwsClient({
+      accessKeyId: keyId || "dummy-key-id",
+      secretAccessKey: appKey || "dummy-app-key",
+      service: "s3",
       region,
-      forcePathStyle: true,
-      credentials: {
-        accessKeyId: keyId || "dummy-key-id",
-        secretAccessKey: appKey || "dummy-app-key",
-      },
     });
+  }
+
+  private objectUrl(key: string, query?: Record<string, string>): string {
+    const url = new URL(`${this.base}/${encodeKey(key)}`);
+    if (query) for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
+    return url.toString();
+  }
+
+  /** Presigned URL (signature in the query string) that a browser can call directly. */
+  private async presign(method: "GET" | "PUT", url: string): Promise<string> {
+    const u = new URL(url);
+    u.searchParams.set("X-Amz-Expires", String(PRESIGN_SECONDS));
+    const signed = await this.aws.sign(u.toString(), { method, aws: { signQuery: true } });
+    return signed.url;
   }
 
   async createUpload({
@@ -68,70 +114,36 @@ export class B2Provider implements StorageProvider {
     partSize?: number;
     multipartThreshold?: number;
   }): Promise<CreateUploadResult> {
-    // If file is smaller than or equal to the threshold (default 20 MB), use single presigned PUT
     if (sizeBytes <= multipartThreshold) {
-      const command = new PutObjectCommand({
-        Bucket: this.bucket,
-        Key: key,
-        ContentType: contentType || "application/octet-stream",
-      });
-
-      // 1 hour expiry for upload
-      const uploadUrl = await getSignedUrl(this.client, command, {
-        expiresIn: 3600,
-      });
-
-      return {
-        mode: "single",
-        uploadUrl,
-        key,
-      };
+      return { mode: "single", uploadUrl: await this.presign("PUT", this.objectUrl(key)), key };
     }
 
-    // For larger files, use S3 Multipart Upload with 10 MB parts
-    // (B2 minimum part size is 5 MB, last part can be smaller)
+    // B2 minimum part size is 5 MB (last part can be smaller)
     const effectivePartSize = Math.max(partSize, 5 * 1024 * 1024);
     const totalParts = Math.ceil(sizeBytes / effectivePartSize);
 
-    const createCommand = new CreateMultipartUploadCommand({
-      Bucket: this.bucket,
-      Key: key,
-      ContentType: contentType || "application/octet-stream",
+    const res = await this.aws.fetch(this.objectUrl(key, { uploads: "" }), {
+      method: "POST",
+      headers: { "Content-Type": contentType || "application/octet-stream" },
     });
-
-    const createRes = await this.client.send(createCommand);
-    const uploadId = createRes.UploadId;
-
+    if (!res.ok) throw await s3Error(res, "CreateMultipartUpload");
+    const uploadId = xmlValues(await res.text(), "UploadId")[0];
     if (!uploadId) {
       throw new Error("Failed to initialize multipart upload: No UploadId received from Backblaze B2");
     }
 
-    // Generate presigned PUT URLs for each part (1..totalParts)
-    const presignedParts = await Promise.all(
+    const parts = await Promise.all(
       Array.from({ length: totalParts }, async (_, idx) => {
         const partNumber = idx + 1;
-        const partCommand = new UploadPartCommand({
-          Bucket: this.bucket,
-          Key: key,
-          UploadId: uploadId,
-          PartNumber: partNumber,
-        });
-
-        const url = await getSignedUrl(this.client, partCommand, {
-          expiresIn: 3600,
-        });
-
+        const url = await this.presign(
+          "PUT",
+          this.objectUrl(key, { partNumber: String(partNumber), uploadId })
+        );
         return { partNumber, url };
       })
     );
 
-    return {
-      mode: "multipart",
-      uploadId,
-      key,
-      partSize: effectivePartSize,
-      parts: presignedParts,
-    };
+    return { mode: "multipart", uploadId, key, partSize: effectivePartSize, parts };
   }
 
   async completeUpload({
@@ -143,65 +155,51 @@ export class B2Provider implements StorageProvider {
     uploadId: string;
     parts: StoragePart[];
   }): Promise<{ location?: string }> {
-    // S3 requires parts to be sorted in ascending order by PartNumber
-    const sortedParts = [...parts]
-      .sort((a, b) => a.partNumber - b.partNumber)
-      .map((p) => ({
-        PartNumber: p.partNumber,
-        // Strip any surrounding quotes if present
-        ETag: p.etag.replace(/^"|"$/g, ""),
-      }));
+    const body =
+      "<CompleteMultipartUpload>" +
+      [...parts]
+        .sort((a, b) => a.partNumber - b.partNumber)
+        .map(
+          (p) =>
+            `<Part><PartNumber>${p.partNumber}</PartNumber><ETag>"${escapeXml(p.etag.replace(/^"|"$/g, ""))}"</ETag></Part>`
+        )
+        .join("") +
+      "</CompleteMultipartUpload>";
 
-    const completeCommand = new CompleteMultipartUploadCommand({
-      Bucket: this.bucket,
-      Key: key,
-      UploadId: uploadId,
-      MultipartUpload: {
-        Parts: sortedParts,
-      },
+    const res = await this.aws.fetch(this.objectUrl(key, { uploadId }), {
+      method: "POST",
+      headers: { "Content-Type": "application/xml" },
+      body,
     });
-
-    const res = await this.client.send(completeCommand);
-    return { location: res.Location };
+    const text = await res.text();
+    // S3 can return 200 with an <Error> body for this call
+    if (!res.ok || text.includes("<Error>")) {
+      const code = xmlValues(text, "Code")[0];
+      const message = xmlValues(text, "Message")[0];
+      throw new Error(`B2 CompleteMultipartUpload failed (${res.status}${code ? ` ${code}` : ""})${message ? `: ${message}` : ""}`);
+    }
+    return { location: xmlValues(text, "Location")[0] };
   }
 
-  async abortUpload({
-    key,
-    uploadId,
-  }: {
-    key: string;
-    uploadId: string;
-  }): Promise<void> {
-    const abortCommand = new AbortMultipartUploadCommand({
-      Bucket: this.bucket,
-      Key: key,
-      UploadId: uploadId,
-    });
-
-    await this.client.send(abortCommand);
+  async abortUpload({ key, uploadId }: { key: string; uploadId: string }): Promise<void> {
+    const res = await this.aws.fetch(this.objectUrl(key, { uploadId }), { method: "DELETE" });
+    if (!res.ok && res.status !== 404) throw await s3Error(res, "AbortMultipartUpload");
   }
 
   async getDownloadUrl({
     key,
     originalFilename,
-    expiresInSeconds = 300, // 5 minutes
+    expiresInSeconds = 300,
   }: {
     key: string;
     originalFilename: string;
     expiresInSeconds?: number;
   }): Promise<string> {
-    // Preserve original filename on download via RFC 6266 / RFC 5987 content-disposition
-    const disposition = formatContentDisposition("attachment", originalFilename);
-
-    const command = new GetObjectCommand({
-      Bucket: this.bucket,
-      Key: key,
-      ResponseContentDisposition: disposition,
-    });
-
-    return await getSignedUrl(this.client, command, {
-      expiresIn: expiresInSeconds,
-    });
+    const u = new URL(this.objectUrl(key));
+    u.searchParams.set("response-content-disposition", formatContentDisposition("attachment", originalFilename));
+    u.searchParams.set("X-Amz-Expires", String(expiresInSeconds));
+    const signed = await this.aws.sign(u.toString(), { method: "GET", aws: { signQuery: true } });
+    return signed.url;
   }
 
   async uploadDirect({
@@ -213,14 +211,12 @@ export class B2Provider implements StorageProvider {
     body: Buffer | Uint8Array;
     contentType?: string;
   }): Promise<void> {
-    const command = new PutObjectCommand({
-      Bucket: this.bucket,
-      Key: key,
-      Body: body,
-      ContentType: contentType || "application/octet-stream",
+    const res = await this.aws.fetch(this.objectUrl(key), {
+      method: "PUT",
+      headers: { "Content-Type": contentType || "application/octet-stream" },
+      body: body as BodyInit,
     });
-
-    await this.client.send(command);
+    if (!res.ok) throw await s3Error(res, "PutObject");
   }
 
   async uploadPartDirect({
@@ -234,16 +230,12 @@ export class B2Provider implements StorageProvider {
     partNumber: number;
     body: Buffer | Uint8Array;
   }): Promise<{ etag: string }> {
-    const command = new UploadPartCommand({
-      Bucket: this.bucket,
-      Key: key,
-      UploadId: uploadId,
-      PartNumber: partNumber,
-      Body: body,
+    const res = await this.aws.fetch(this.objectUrl(key, { partNumber: String(partNumber), uploadId }), {
+      method: "PUT",
+      body: body as BodyInit,
     });
-
-    const res = await this.client.send(command);
-    return { etag: (res.ETag || "").replace(/^"|"$/g, "") };
+    if (!res.ok) throw await s3Error(res, "UploadPart");
+    return { etag: (res.headers.get("ETag") || "").replace(/^"|"$/g, "") };
   }
 
   async getObjectStream({
@@ -251,47 +243,33 @@ export class B2Provider implements StorageProvider {
   }: {
     key: string;
   }): Promise<{ stream: ReadableStream | null; contentType?: string; contentLength?: number }> {
-    const command = new GetObjectCommand({
-      Bucket: this.bucket,
-      Key: key,
-    });
-    const res = await this.client.send(command);
-    const webStream = res.Body && "transformToWebStream" in res.Body
-      ? (res.Body as { transformToWebStream: () => ReadableStream }).transformToWebStream()
-      : null;
-
+    const res = await this.aws.fetch(this.objectUrl(key), { method: "GET" });
+    if (!res.ok) throw await s3Error(res, "GetObject");
+    const len = res.headers.get("Content-Length");
     return {
-      stream: webStream,
-      contentType: res.ContentType,
-      contentLength: res.ContentLength,
+      stream: res.body,
+      contentType: res.headers.get("Content-Type") || undefined,
+      contentLength: len ? Number(len) : undefined,
     };
   }
 
   async deleteObject(key: string): Promise<void> {
-    const command = new DeleteObjectCommand({
-      Bucket: this.bucket,
-      Key: key,
-    });
-
-    await this.client.send(command);
+    const res = await this.aws.fetch(this.objectUrl(key), { method: "DELETE" });
+    if (!res.ok && res.status !== 404) throw await s3Error(res, "DeleteObject");
   }
 
   async listStaleMultipartUploads(olderThanHours = 24): Promise<StaleMultipartUpload[]> {
-    const command = new ListMultipartUploadsCommand({
-      Bucket: this.bucket,
-    });
+    const res = await this.aws.fetch(`${this.base}?uploads=`, { method: "GET" });
+    if (!res.ok) throw await s3Error(res, "ListMultipartUploads");
+    const xml = await res.text();
+    const cutoff = Date.now() - olderThanHours * 60 * 60 * 1000;
 
-    const res = await this.client.send(command);
-    const uploads = res.Uploads || [];
-
-    const cutoff = new Date(Date.now() - olderThanHours * 60 * 60 * 1000);
-
-    return uploads
-      .filter((u) => u.UploadId && u.Key && u.Initiated && u.Initiated < cutoff)
-      .map((u) => ({
-        uploadId: u.UploadId!,
-        key: u.Key!,
-        initiated: u.Initiated,
-      }));
+    return xmlValues(xml, "Upload")
+      .map((block) => ({
+        uploadId: xmlValues(block, "UploadId")[0] ?? "",
+        key: xmlValues(block, "Key")[0] ?? "",
+        initiated: xmlValues(block, "Initiated")[0] ? new Date(xmlValues(block, "Initiated")[0]) : undefined,
+      }))
+      .filter((u) => u.uploadId && u.key && u.initiated && u.initiated.getTime() < cutoff);
   }
 }

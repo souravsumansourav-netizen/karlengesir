@@ -3,8 +3,14 @@ import { getEnvVar } from "@/lib/env";
 import type { Crumb, DriveItem, DriveRole } from "./types";
 import { ITEM_COLUMNS } from "./types";
 
-/** Untyped service-role client for Drive tables (not in database.types). */
+let _db: SupabaseClient | null = null;
+
+/**
+ * Untyped service-role client for Drive tables (not in database.types).
+ * Created once per Worker isolate and reused — building a client costs CPU.
+ */
 export function driveDb(): SupabaseClient {
+  if (_db) return _db;
   const url = getEnvVar("NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_URL");
   const key = getEnvVar(
     "SUPABASE_SERVICE_ROLE_KEY",
@@ -14,7 +20,8 @@ export function driveDb(): SupabaseClient {
     "SERVICE_ROLE_KEY"
   );
   if (!url || !key) throw new Error("Missing Supabase service configuration");
-  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  _db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  return _db;
 }
 
 export interface AncestorRow {
