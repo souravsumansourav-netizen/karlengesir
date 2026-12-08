@@ -10,14 +10,9 @@
     "dev": "next dev",
     "start": "next start",
     "lint": "next lint",
-    "set-cors": "node scripts/configure-cors.mjs",
-    "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
-    "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
-    "upload": "opennextjs-cloudflare build && opennextjs-cloudflare upload",
-    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts"
+    "set-cors": "node scripts/configure-cors.mjs"
   },
   "dependencies": {
-    "@opennextjs/cloudflare": "^1.20.18",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.118.0",
     "aws4fetch": "^1.0.20",
@@ -38,7 +33,6 @@
     "eslint-config-next": "15.0.3",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.15",
-    "typescript": "^5.6.3",
-    "wrangler": "^4.168.0"
+    "typescript": "^5.6.3"
   }
 }

@@ -1,0 +1,99 @@
+# Deploying to Google Cloud Run
+
+The `cloud-run` branch builds into a container (see `Dockerfile`). Google Cloud Build
+builds it from GitHub on every push and Cloud Run serves it. Supabase and Backblaze B2
+are unchanged.
+
+You only do this setup once. Google's console wording may differ slightly from below.
+
+---
+
+## 1. Create the service, connected to GitHub
+
+1. Open **Cloud Run** in the Google Cloud console. Enable the APIs it asks for
+   (Cloud Run, Cloud Build, Artifact Registry, Secret Manager).
+2. Click **Deploy container**, then **Service**.
+3. Choose **Continuously deploy from a repository** and click **Set up with Cloud Build**.
+   - Repository provider: **GitHub**. Sign in and pick `souravsumansourav-netizen/karlengesir`.
+   - Branch: `^cloud-run$`
+   - Build type: **Dockerfile**, with source location `/Dockerfile`.
+4. Service name: `karlengesir`. Region: **asia-south1 (Mumbai)**.
+5. Authentication: **Allow public access**. The app has its own login.
+6. Billing: **Request-based**. This is the one with the free allowance.
+7. Service scaling: **Minimum instances 0**, **Maximum instances 2**.
+8. Under **Containers, Volumes, Networking, Security**, set:
+   - Container port: `8080`
+   - Memory: `1 GiB`, CPU: `1`
+   - Request timeout: `300` seconds
+
+## 2. Settings (Variables & Secrets tab, same screen)
+
+**Environment variables.** These are plain values and aren't secret:
+
+| Name | Value |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | `https://fkoyahvizzyvnugdpogh.supabase.co` |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | `sb_publishable_fVYYTzb_z23E5mf_sv000g_R62bBNdg` |
+| `STORAGE_PROVIDER` | `b2` |
+| `B2_BUCKET` | `suman-file-share-2026` |
+| `B2_ENDPOINT` | `s3.us-east-005.backblazeb2.com` |
+| `B2_REGION` | `us-east-005` |
+| `B2_KEY_ID` | `00545f0050660890000000001` |
+| `MAX_FILE_SIZE_MB` | `500` |
+| `STORAGE_QUOTA_GB` | `9.5` |
+
+**Secrets.** Store these in Secret Manager, never as plain variables:
+
+1. Click **Reference a secret**, then **Create new secret**.
+2. Create `SUPABASE_SERVICE_ROLE_KEY` (the `sb_secret_…` key) and
+   `B2_APPLICATION_KEY` (the Backblaze application key). Copy each value from your
+   `.env.local`.
+3. Expose each one as an environment variable with the same name, version `latest`.
+4. If the console offers to grant the **Secret Manager Secret Accessor** role to the
+   service account, accept it.
+
+Click **Create**. The first build takes about 5–8 minutes. When it finishes you get an
+address like `https://karlengesir-xxxxxxxx.asia-south1.run.app`.
+
+## 3. Tell Supabase about the new address
+
+Go to Supabase, then **Authentication → URL Configuration**:
+
+- **Site URL**: your Cloud Run address.
+- **Redirect URLs**: add `https://<your-cloud-run-address>/**`
+
+Without this, sign-up confirmation emails and the login callback point at the old site.
+
+Backblaze needs no change, because the bucket's CORS rule already allows any origin
+(`cors.json`).
+
+## 4. Stop old images from piling up (keeps storage free)
+
+Go to **Artifact Registry**, then the `cloud-run-source-deploy` repository. Click **Edit**,
+then **Cleanup policies**. Add a **Keep most recent versions** policy with a count of `3`.
+Turn off **Dry run**.
+
+## 5. Check it
+
+1. Open the Cloud Run address, sign in with a Titan account, then with a regular account.
+2. Upload a small file, a file over 20 MB, and a folder. Download and preview a file.
+   Open a share link in a private window.
+3. If anything fails, open Cloud Run, select `karlengesir`, then **Logs**. The exact error
+   is there.
+
+## Costs to know about
+
+- **Free allowance:** compute and requests sit in a monthly free allowance that a small
+  team won't exceed. With minimum instances set to 0, nothing runs, and nothing is
+  billed, while the site is idle.
+- **Cold start:** the first visit after an idle period takes 1–3 seconds while the
+  container starts.
+- **Downloads:** files are streamed through the server, so they also work on networks
+  that block Backblaze. Data sent out of Google is billed per GB beyond a small free
+  amount, so heavy downloading is the one thing that could cost money. Your budget
+  alert covers it.
+
+## Going back to Cloudflare
+
+The `cloudflare-deploy` and `main` branches are untouched. Once Cloud Run works, you can
+disconnect the Cloudflare build so it stops building on every push.
