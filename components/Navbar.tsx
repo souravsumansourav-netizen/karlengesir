@@ -9,7 +9,7 @@ import { useAdmin } from "@/hooks/useAdmin";
 import { createClient } from "@/lib/supabase/client";
 
 /** Pages that render their own chrome (auth screen, Drive, public share links). */
-const OWN_CHROME = ["/login", "/signup", "/drive", "/s/"];
+const OWN_CHROME = ["/login", "/signup", "/drive", "/tracker", "/s/"];
 
 export function Navbar() {
   const pathname = usePathname() || "/";
@@ -56,6 +56,7 @@ export function Navbar() {
         <nav className="navbar__nav">
           {isAdmin && link("/", "Files")}
           {isAdmin && link("/board", "Notes Board")}
+          {isAdmin && link("/tracker", "Tracker")}
           {link("/drive", "Drive")}
           {isAdmin && link("/admin", "Admin")}
 

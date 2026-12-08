@@ -832,6 +832,7 @@ export function DriveApp({ view, folderId, query = "" }: { view: DriveView; fold
                 <div className="dv-menu dv-menu--anchored" role="menu" onClick={(e) => e.stopPropagation()}>
                   <Link className="dv-menu__item" href="/" role="menuitem">📁 <span>Files</span></Link>
                   <Link className="dv-menu__item" href="/board" role="menuitem">🗒️ <span>Notes Board</span></Link>
+                  <Link className="dv-menu__item" href="/tracker" role="menuitem">✅ <span>Tracker</span></Link>
                   <Link className="dv-menu__item" href="/admin" role="menuitem">⚙️ <span>Admin</span></Link>
                 </div>
               )}

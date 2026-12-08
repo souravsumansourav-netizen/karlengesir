@@ -1,0 +1,338 @@
+"use client";
+
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  STATUSES,
+  TIMELINES,
+  TYPES,
+  type TaskSpace,
+  type TaskStatus,
+  type TaskTimeline,
+  type TaskType,
+  type TrackerTask,
+} from "@/lib/tracker/types";
+import { addDays, friendlyDate, nextMonday, thisFriday, today } from "@/lib/tracker/dates";
+import { IconCalendar, IconCheck, IconClose, IconDownload, IconLock, IconMail, IconPeople, IconTrash } from "./icons";
+
+export interface TaskDraft {
+  title: string;
+  description: string;
+  type: TaskType;
+  timeline: TaskTimeline;
+  status: TaskStatus;
+  space: TaskSpace;
+  dueDate: string | null;
+}
+
+export interface EmailSource {
+  file: File;
+  from: string;
+  date: string | null;
+}
+
+interface Props {
+  /** Existing task (edit) or null (create). */
+  task: TrackerTask | null;
+  initial: TaskDraft;
+  email?: EmailSource | null;
+  canChangeSpace: boolean;
+  onSave: (draft: TaskDraft) => Promise<void>;
+  onDelete?: () => Promise<void>;
+  onClose: () => void;
+}
+
+export function TaskSheet({ task, initial, email, canChangeSpace, onSave, onDelete, onClose }: Props) {
+  const [d, setD] = useState<TaskDraft>(initial);
+  const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const titleRef = useRef<HTMLTextAreaElement>(null);
+  const descRef = useRef<HTMLTextAreaElement>(null);
+  const dateRef = useRef<HTMLInputElement>(null);
+  const set = <K extends keyof TaskDraft>(k: K, v: TaskDraft[K]) => setD((p) => ({ ...p, [k]: v }));
+
+  const close = () => {
+    if (closing) return;
+    setClosing(true);
+    window.setTimeout(onClose, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 180);
+  };
+
+  const submit = async () => {
+    if (!d.title.trim() || saving) return;
+    setSaving(true);
+    try {
+      await onSave({ ...d, title: d.title.trim(), description: d.description.trim() });
+      close();
+    } catch {
+      setSaving(false);
+    }
+  };
+
+  // Autosize text areas
+  const fit = (el: HTMLTextAreaElement | null, min = 0) => {
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.max(min, el.scrollHeight)}px`;
+  };
+  useLayoutEffect(() => fit(titleRef.current), [d.title]);
+  useLayoutEffect(() => fit(descRef.current, 96), [d.description]);
+
+  useEffect(() => {
+    const el = titleRef.current;
+    if (el && !task) {
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
+  }, [task]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        close();
+      } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        submit();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  const quickDates: { label: string; value: string | null }[] = [
+    { label: "No date", value: null },
+    { label: "Today", value: today() },
+    { label: "Tomorrow", value: addDays(today(), 1) },
+    { label: "Friday", value: thisFriday() },
+    { label: "Next week", value: nextMonday() },
+  ];
+  const customDate = d.dueDate && !quickDates.some((q) => q.value === d.dueDate) ? d.dueDate : null;
+
+  const emailName = email?.file.name || task?.email_name;
+  const emailFrom = email?.from || task?.email_from;
+
+  return (
+    <div
+      className={`tk-scrim ${closing ? "is-closing" : ""}`}
+      onMouseDown={(e) => e.target === e.currentTarget && close()}
+    >
+      <div
+        className={`tk-sheet tk-tl--${d.timeline}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={task ? "Edit task" : "New task"}
+      >
+        <div className="tk-sheet__grab" aria-hidden="true" />
+        <div className="tk-sheet__top">
+          <span className="tk-sheet__kicker">
+            <span className="tk-dot" />
+            {task ? "Task" : email ? "New task from email" : "New task"}
+          </span>
+          <button type="button" className="tk-iconbtn" onClick={close} aria-label="Close">
+            <IconClose size={16} />
+          </button>
+        </div>
+
+        <textarea
+          ref={titleRef}
+          className="tk-title-input"
+          placeholder="What needs doing?"
+          value={d.title}
+          rows={1}
+          maxLength={300}
+          onChange={(e) => set("title", e.target.value.replace(/\n/g, " "))}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) {
+              e.preventDefault();
+              descRef.current?.focus();
+            }
+          }}
+          aria-label="Title"
+        />
+
+        {/* 1 · Timeline (sets the colour) */}
+        <div className="tk-field">
+          <span className="tk-label">Timeline</span>
+          <div className="tk-timelines" role="radiogroup" aria-label="Timeline">
+            {TIMELINES.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                role="radio"
+                aria-checked={d.timeline === t.key}
+                className={`tk-timeline tk-tl--${t.key} ${d.timeline === t.key ? "is-active" : ""}`}
+                onClick={() => set("timeline", t.key)}
+              >
+                <span className="tk-dot" />
+                <span className="tk-timeline__text">
+                  <b>{t.label}</b>
+                  <small>{t.hint}</small>
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 2 · Type */}
+        <div className="tk-field">
+          <span className="tk-label">Type</span>
+          <div className="tk-seg" role="radiogroup" aria-label="Type">
+            {TYPES.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                role="radio"
+                aria-checked={d.type === t.key}
+                title={t.hint}
+                className={d.type === t.key ? "is-active" : ""}
+                onClick={() => set("type", t.key)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 3 · Due */}
+        <div className="tk-field">
+          <span className="tk-label">Due</span>
+          <div className="tk-chips">
+            {quickDates.map((q) => (
+              <button
+                key={q.label}
+                type="button"
+                className={`tk-chip ${d.dueDate === q.value ? "is-active" : ""}`}
+                onClick={() => set("dueDate", q.value)}
+              >
+                {q.label}
+              </button>
+            ))}
+            <label className={`tk-chip tk-chip--date ${customDate ? "is-active" : ""}`}>
+              <IconCalendar size={14} />
+              <span>{customDate ? friendlyDate(customDate) : "Pick date"}</span>
+              <input
+                ref={dateRef}
+                type="date"
+                value={d.dueDate || ""}
+                onChange={(e) => set("dueDate", e.target.value || null)}
+                onClick={(e) => (e.currentTarget as HTMLInputElement & { showPicker?: () => void }).showPicker?.()}
+                aria-label="Pick a due date"
+              />
+            </label>
+          </div>
+        </div>
+
+        {/* 4 · Description */}
+        <div className="tk-field">
+          <span className="tk-label">Details</span>
+          <textarea
+            ref={descRef}
+            className="tk-desc"
+            placeholder="Add notes, steps or context… (optional)"
+            value={d.description}
+            maxLength={20000}
+            onChange={(e) => set("description", e.target.value)}
+            aria-label="Description"
+          />
+        </div>
+
+        {emailName && (
+          <div className="tk-email">
+            <span className="tk-email__icon"><IconMail size={16} /></span>
+            <span className="tk-email__text">
+              <b>{emailName}</b>
+              {emailFrom && <small>From {emailFrom}</small>}
+            </span>
+            {task?.has_email && !email && (
+              <a className="tk-chip" href={`/api/tracker/tasks/${task.id}/email`}>
+                <IconDownload /> Open original
+              </a>
+            )}
+            {email && <small className="tk-email__note">Attached when you save</small>}
+          </div>
+        )}
+
+        <div className="tk-sheet__meta">
+          <div className="tk-seg tk-seg--sm" role="radiogroup" aria-label="Space">
+            {(["shared", "private"] as const).map((s) => (
+              <button
+                key={s}
+                type="button"
+                role="radio"
+                aria-checked={d.space === s}
+                disabled={!canChangeSpace && d.space !== s}
+                className={d.space === s ? "is-active" : ""}
+                onClick={() => set("space", s)}
+                title={!canChangeSpace ? "Only the person who created this task can move it" : undefined}
+              >
+                {s === "shared" ? <IconPeople /> : <IconLock />}
+                {s === "shared" ? "Shared" : "Private"}
+              </button>
+            ))}
+          </div>
+          {task && (
+            <div className="tk-seg tk-seg--sm" role="radiogroup" aria-label="Status">
+              {STATUSES.map((s) => (
+                <button
+                  key={s.key}
+                  type="button"
+                  role="radio"
+                  aria-checked={d.status === s.key}
+                  className={d.status === s.key ? "is-active" : ""}
+                  onClick={() => set("status", s.key)}
+                >
+                  {s.key === "done" && <IconCheck size={13} />}
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="tk-sheet__foot">
+          {onDelete &&
+            (confirmDelete ? (
+              <div className="tk-confirm">
+                <span>Delete this task?</span>
+                <button type="button" className="tk-btn tk-btn--plain" onClick={() => setConfirmDelete(false)}>
+                  Keep
+                </button>
+                <button
+                  type="button"
+                  className="tk-btn tk-btn--danger"
+                  onClick={async () => {
+                    setSaving(true);
+                    try {
+                      await onDelete();
+                      close();
+                    } catch {
+                      setSaving(false);
+                    }
+                  }}
+                  disabled={saving}
+                >
+                  Delete
+                </button>
+              </div>
+            ) : (
+              <button type="button" className="tk-iconbtn tk-iconbtn--danger" onClick={() => setConfirmDelete(true)} aria-label="Delete task">
+                <IconTrash />
+              </button>
+            ))}
+          <span className="tk-grow" />
+          {!confirmDelete && (
+            <>
+              <span className="tk-hint">⌘↩</span>
+              <button type="button" className="tk-btn tk-btn--plain" onClick={close}>
+                Cancel
+              </button>
+              <button type="button" className="tk-btn tk-btn--primary" onClick={submit} disabled={!d.title.trim() || saving}>
+                {saving ? "Saving…" : task ? "Save" : "Add task"}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
