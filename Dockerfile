@@ -2,7 +2,8 @@
 
 FROM node:22-alpine AS deps
 WORKDIR /app
-COPY package.json package-lock.json ./
+# .npmrc carries legacy-peer-deps=true, needed for the React 19 RC peer ranges
+COPY package.json package-lock.json .npmrc ./
 RUN npm ci
 
 FROM node:22-alpine AS build
