@@ -45,6 +45,13 @@ const AVATAR_COLOURS: [string, string][] = [
   ["#ff9f0a", "#ffd60a"],
   ["#64d2ff", "#5e5ce6"],
 ];
+/** A small, stable tilt per note (−0.9° … +0.9°) so the board feels hand-placed. */
+function tilt(id: string): string {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  return `${((h % 19) - 9) / 10}deg`;
+}
+
 const avatarStyle = (index: number): React.CSSProperties => {
   const [a, b] = AVATAR_COLOURS[Math.max(0, index) % AVATAR_COLOURS.length];
   return { ["--av-a" as string]: a, ["--av-b" as string]: b };
@@ -548,6 +555,7 @@ export function TrackerApp() {
                           <article
                             key={t.id}
                             className={`tk-card tk-tl--${t.timeline} ${dragId === t.id ? "is-dragging" : ""} ${fresh === t.id ? "is-fresh" : ""} ${t.status === "done" ? "is-done" : ""}`}
+                            style={{ ["--tilt" as string]: tilt(t.id) }}
                             draggable
                             tabIndex={0}
                             role="button"

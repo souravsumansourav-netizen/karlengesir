@@ -428,53 +428,97 @@ button.tk-stat:active { transform: scale(0.985); }
 }
 .tk-col__add:hover { background: var(--fill); color: var(--text-primary); }
 
-/* Cards */
+/* ── Notes: paper sticky notes, coloured by timeline ──
+   The paper stays light in both themes (like a real note on a dark desk);
+   ink is always dark. A faint grain, a glue band at the top, ruled lines
+   behind the text, a slight tilt that straightens when you pick it up. */
+.tk-tl--immediate { --paper: #fff4a8; --paper-2: #ffe98a; --glue: rgba(214, 170, 0, 0.16); --ink-accent: #8a6200; }
+.tk-tl--short     { --paper: #dcecff; --paper-2: #cbe1ff; --glue: rgba(0, 98, 204, 0.1);   --ink-accent: #0b5cb8; }
+.tk-tl--long      { --paper: #daf6df; --paper-2: #c7efd0; --glue: rgba(31, 122, 53, 0.11); --ink-accent: #1c6f31; }
+
 .tk-card {
+  --ink: #1d1d1f;
+  --ink-2: rgba(29, 29, 31, 0.68);
+  --ink-3: rgba(29, 29, 31, 0.42);
+  --rule: rgba(29, 29, 31, 0.07);
   position: relative;
-  padding: 12px 14px 11px;
-  border-radius: 14px;
-  background: linear-gradient(135deg, var(--tl-tint) 0%, transparent 55%), var(--card-bg);
-  border: 0.5px solid var(--tk-hair);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), inset 3px 0 0 var(--tl);
+  padding: 18px 16px 12px;
+  border-radius: 4px 4px 14px 4px;
+  color: var(--ink);
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, var(--glue) 0 12px, transparent 12px),
+    linear-gradient(172deg, var(--paper) 0%, var(--paper-2) 100%);
+  /* last shadow sits low and to the right: the paper's corner lifting off the board */
+  box-shadow:
+    0 0.5px 0 rgba(255, 255, 255, 0.6) inset,
+    0 1px 1.5px rgba(0, 0, 0, 0.1),
+    6px 10px 12px -9px rgba(0, 0, 0, 0.3);
+  transform: rotate(var(--tilt, 0deg));
   cursor: grab;
-  outline-offset: 2px;
-  transition: transform 220ms var(--ease-out), box-shadow 220ms var(--ease-out), opacity 200ms;
+  outline-offset: 3px;
+  transition: transform 300ms var(--ease-out), box-shadow 300ms var(--ease-out), opacity 200ms, filter 300ms;
 }
+[data-theme="dark"] .tk-card,
+:root:not([data-theme="light"]) .tk-card {
+  filter: brightness(0.93) saturate(0.95);
+  box-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.5), 6px 12px 16px -8px rgba(0, 0, 0, 0.8);
+}
+[data-theme="light"] .tk-card {
+  filter: none;
+  box-shadow: 0 0.5px 0 rgba(255, 255, 255, 0.6) inset, 0 1px 1.5px rgba(0, 0, 0, 0.1), 6px 10px 12px -9px rgba(0, 0, 0, 0.3);
+}
+
 .tk-card:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.09), 0 1px 2px rgba(0, 0, 0, 0.05), inset 3px 0 0 var(--tl);
+  transform: rotate(0deg) translateY(-3px) scale(1.012);
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.08), 0 18px 34px -12px rgba(0, 0, 0, 0.32);
+  z-index: 2;
 }
+[data-theme="dark"] .tk-card:hover,
+:root:not([data-theme="light"]) .tk-card:hover { filter: brightness(0.98); box-shadow: 0 2px 3px rgba(0, 0, 0, 0.5), 0 22px 40px -12px rgba(0, 0, 0, 0.85); }
 .tk-card:active { cursor: grabbing; }
-.tk-card.is-dragging { opacity: 0.35; transform: scale(0.98); }
-.tk-card.is-fresh { animation: tkPop 700ms var(--ease-out); }
-.tk-card.is-done { background: var(--card-bg); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04); }
-.tk-card.is-done .tk-card__title { color: var(--text-secondary); text-decoration: line-through; text-decoration-color: var(--text-muted); }
+.tk-card.is-dragging { opacity: 0.4; transform: rotate(var(--tilt, 0deg)) scale(0.97); }
+.tk-card.is-fresh { animation: tkNoteIn 650ms var(--ease-out); }
+
+/* Done: the note fades to plain paper, ink struck through */
+.tk-card.is-done {
+  --paper: #f4f4f2;
+  --paper-2: #ebebe8;
+  --glue: rgba(0, 0, 0, 0.04);
+  opacity: 0.78;
+}
+.tk-card.is-done .tk-card__title { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--ink-3); }
 .tk-card.is-done .tk-card__desc { display: none; }
+
 .tk-card__row { display: flex; align-items: flex-start; gap: 10px; }
 .tk-card__title {
   margin: 0;
-  font-size: 15px;
-  line-height: 1.35;
-  font-weight: 600;
-  letter-spacing: -0.015em;
+  font-family: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, var(--font);
+  font-size: 16px;
+  line-height: 1.32;
+  font-weight: 650;
+  letter-spacing: -0.012em;
+  color: var(--ink);
   overflow-wrap: anywhere;
 }
+/* Ruled lines behind the notes text, aligned to the line height */
 .tk-card__desc {
-  margin: 6px 0 0 28px;
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--text-secondary);
+  margin: 8px 0 0 28px;
+  font-size: 13.5px;
+  line-height: 21px;
+  color: var(--ink-2);
+  background: repeating-linear-gradient(180deg, transparent 0 20px, var(--rule) 20px 21px);
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
   white-space: pre-line;
 }
 .tk-card__foot {
-  margin: 10px 0 0 28px;
+  margin: 12px 0 0 28px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-height: 20px;
 }
 .tk-check {
@@ -485,52 +529,64 @@ button.tk-stat:active { transform: scale(0.985); }
   display: grid;
   place-items: center;
   border-radius: 50%;
-  border: 1.5px solid var(--text-muted);
-  background: transparent;
+  border: 1.5px solid var(--ink-3);
+  background: rgba(255, 255, 255, 0.35);
   color: transparent;
   cursor: pointer;
   padding: 0;
   transition: background 200ms var(--ease-out), border-color 200ms, color 200ms, transform 160ms var(--ease-out);
 }
-.tk-check:hover { border-color: var(--success); color: var(--success); }
+.tk-check:hover { border-color: var(--ink-accent); color: var(--ink-accent); background: rgba(255, 255, 255, 0.6); }
 .tk-check:active { transform: scale(0.85); }
-.tk-check.is-on { background: var(--success); border-color: var(--success); color: #fff; }
+.tk-check.is-on { background: #34c759; border-color: #34c759; color: #fff; }
 .tk-tag {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
   height: 20px;
   padding: 0 8px;
-  border-radius: 999px;
-  background: var(--tl-tint);
-  color: var(--tl-ink);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: -0.005em;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.5);
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+  color: var(--ink-accent);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
 }
-.tk-tag .tk-dot { width: 6px; height: 6px; }
+.tk-tag .tk-dot { display: none; }
 .tk-due {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   font-size: 12px;
-  font-weight: 500;
-  color: var(--text-secondary);
+  font-weight: 600;
+  color: var(--ink-2);
   font-variant-numeric: tabular-nums;
 }
-.tk-due.is-soon { color: var(--tk-orange); }
-.tk-due.is-overdue { color: var(--danger); }
-.tk-meta { display: inline-grid; color: var(--text-muted); }
+.tk-due.is-soon { color: #b25000; }
+.tk-due.is-overdue { color: #c4271e; }
+.tk-meta { display: inline-grid; color: var(--ink-3); }
+.tk-card .tk-avatar--sm { box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.7); }
 .tk-card--skeleton {
-  height: 86px;
+  height: 96px;
   cursor: default;
+  transform: none;
+  filter: none;
   background: linear-gradient(90deg, var(--skeleton-base) 25%, var(--skeleton-shine) 50%, var(--skeleton-base) 75%);
   background-size: 200% 100%;
   animation: tkShimmer 1.3s linear infinite;
   box-shadow: none;
-  border: 0;
 }
 .tk-card--skeleton:hover { transform: none; box-shadow: none; }
+
+/* Notes need a little more breathing room than flat cards */
+.tk-col__list { gap: 14px; padding: 2px 2px 6px; }
+
+@keyframes tkNoteIn {
+  0% { opacity: 0; transform: translateY(-10px) rotate(calc(var(--tilt, 0deg) * 4)) scale(0.96); }
+  60% { opacity: 1; transform: translateY(1px) rotate(var(--tilt, 0deg)) scale(1.005); }
+  100% { transform: rotate(var(--tilt, 0deg)); }
+}
 
 /* Empty / error */
 .tk-empty {
@@ -800,16 +856,11 @@ button.tk-stat:active { transform: scale(0.985); }
 }
 @keyframes tkSheetOut { to { opacity: 0; transform: translateY(8px) scale(0.98); } }
 @keyframes tkMenuIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: none; } }
-@keyframes tkPop {
-  0% { transform: scale(0.96); box-shadow: 0 0 0 0 var(--tl), inset 3px 0 0 var(--tl); }
-  40% { transform: scale(1.01); box-shadow: 0 0 0 4px var(--tl-tint), inset 3px 0 0 var(--tl); }
-  100% { transform: none; }
-}
 @keyframes tkShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
 @media (prefers-reduced-motion: reduce) {
   .tk-app *, .tk-app *::before { animation-duration: 1ms !important; transition-duration: 1ms !important; }
-  .tk-card:hover { transform: none; }
+  .tk-card, .tk-card:hover { transform: none; }
 }
 
 /* ── Responsive ── */
