@@ -683,10 +683,41 @@ button.tk-stat:active { transform: scale(0.985); }
   font-weight: 600;
   color: var(--text-secondary);
 }
+/* Title reads like a heading, but shows it's editable: a soft field on hover/focus + pencil. */
+.tk-title-field {
+  position: relative;
+  display: block;
+  margin: 2px -10px 10px;
+  border-radius: 12px;
+  transition: background-color 0.18s var(--ease-out), box-shadow 0.18s var(--ease-out);
+  cursor: text;
+}
+.tk-title-field:hover { background: var(--fill); }
+.tk-title-field:focus-within {
+  background: var(--fill);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.tk-title-pen {
+  position: absolute;
+  top: 12px;
+  right: 10px;
+  color: var(--text-muted);
+  opacity: 0.55;
+  pointer-events: none;
+  transition: opacity 0.18s var(--ease-out);
+}
+.tk-title-field:hover .tk-title-pen { opacity: 0.9; }
+.tk-title-field:focus-within .tk-title-pen { opacity: 0; }
+.tk-title-hint {
+  margin: -6px 0 10px 2px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
 .tk-title-input {
+  display: block;
   width: 100%;
-  margin: 2px 0 10px;
-  padding: 4px 0;
+  margin: 0;
+  padding: 6px 36px 6px 10px;
   border: 0;
   outline: 0;
   resize: none;
@@ -804,14 +835,122 @@ button.tk-stat:active { transform: scale(0.985); }
 .tk-desc:focus { box-shadow: var(--glow); }
 .tk-desc::placeholder { color: var(--text-muted); }
 
+/* Email attachment card, sits under the details like an attachment in Mail */
 .tk-email {
-  margin-top: 14px;
+  width: 100%;
+  margin-top: 8px;
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
+  border: 0.5px solid var(--tk-hair);
   border-radius: 14px;
   background: var(--fill);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.18s var(--ease-out), transform 0.18s var(--ease-out);
+}
+.tk-email:hover { background: var(--fill-strong); }
+.tk-email:active { transform: scale(0.99); }
+.tk-email:focus-visible { outline: 0; box-shadow: var(--glow); }
+.tk-email__open {
+  flex: none;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.tk-meta--mail {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 3px;
+  margin: -3px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.tk-meta--mail:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+
+/* Original email viewer */
+.tk-scrim--mail { z-index: 70; }
+.tk-mail {
+  width: min(820px, 100%);
+  height: min(88vh, 900px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 22px;
+  overflow: hidden;
+  background: var(--sheet);
+  backdrop-filter: saturate(180%) blur(40px);
+  -webkit-backdrop-filter: saturate(180%) blur(40px);
+  border: 0.5px solid var(--tk-hair);
+  box-shadow: var(--shadow-lg);
+  animation: tkSheetIn 320ms var(--ease-out);
+}
+.tk-scrim--mail.is-closing .tk-mail { animation: tkSheetOut 160ms var(--ease-out) forwards; }
+.tk-mail__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 16px 12px 20px;
+  border-bottom: 0.5px solid var(--tk-hair);
+}
+.tk-mail__title { flex: 1; min-width: 0; }
+.tk-mail__title h2 {
+  margin: 4px 0 8px;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+}
+.tk-mail__title dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  margin: 0;
+  font-size: 12.5px;
+}
+.tk-mail__title dt { color: var(--text-muted); }
+.tk-mail__title dd { margin: 0; color: var(--text-secondary); overflow-wrap: anywhere; }
+.tk-mail__atts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 20px;
+  border-bottom: 0.5px solid var(--tk-hair);
+}
+.tk-mail__att {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--fill);
+  font-size: 12.5px;
+}
+.tk-mail__att small { color: var(--text-muted); margin-left: 4px; }
+.tk-mail__body { flex: 1; min-height: 0; background: #fff; }
+.tk-mail__body iframe { display: block; width: 100%; height: 100%; border: 0; }
+.tk-mail__msg { margin: 0; padding: 32px; text-align: center; color: #6e6e73; }
+.tk-mail__foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px 10px 20px;
+  border-top: 0.5px solid var(--tk-hair);
+}
+.tk-mail__foot small {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+@media (max-width: 640px) {
+  .tk-scrim--mail { padding: 0; place-items: end stretch; }
+  .tk-mail { width: 100%; height: 92vh; border-radius: 22px 22px 0 0; }
 }
 .tk-email__icon {
   width: 32px;

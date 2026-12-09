@@ -21,6 +21,8 @@ export const IconPlus = ({ size = 18, className }: P) => svg(size, className, <p
 export const IconMail = ({ size = 18, className }: P) =>
   svg(size, className, <><rect x="3" y="5" width="18" height="14" rx="3" /><path d="m4 7 8 6 8-6" /></>);
 export const IconClose = ({ size = 18, className }: P) => svg(size, className, <path d="M6 6l12 12M18 6 6 18" />, 2);
+export const IconPencil = ({ size = 15, className }: P) =>
+  svg(size, className, <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4ZM13.5 6.5l4 4" />);
 export const IconCalendar = ({ size = 14, className }: P) =>
   svg(size, className, <><rect x="3.5" y="5" width="17" height="15" rx="3" /><path d="M8 3v4M16 3v4M3.5 10h17" /></>);
 export const IconSearch = ({ size = 16, className }: P) =>

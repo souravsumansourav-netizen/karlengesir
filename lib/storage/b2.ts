@@ -93,6 +93,31 @@ export class B2Provider implements StorageProvider {
     return url.toString();
   }
 
+  /**
+   * Signed request to B2. We sign first and then pass the original bytes straight to
+   * fetch, instead of using aws.fetch(): that wraps the body in a Request object, and
+   * Next.js's patched fetch re-sends such bodies as a chunked stream with no
+   * Content-Length — which B2 rejects with "411 MissingContentLength".
+   * Retries B2's transient 5xx / 429 responses a couple of times.
+   */
+  private async send(
+    url: string,
+    init: { method: string; headers?: Record<string, string>; body?: Uint8Array | string }
+  ): Promise<Response> {
+    for (let attempt = 0; ; attempt++) {
+      const signed = await this.aws.sign(url, init as RequestInit);
+      const res = await fetch(signed.url, {
+        method: init.method,
+        headers: signed.headers,
+        body: init.body as BodyInit | undefined,
+        cache: "no-store",
+      });
+      if ((res.status < 500 && res.status !== 429) || attempt >= 2) return res;
+      await res.body?.cancel().catch(() => {});
+      await new Promise((r) => setTimeout(r, 200 * 2 ** attempt));
+    }
+  }
+
   /** Presigned URL (signature in the query string) that a browser can call directly. */
   private async presign(method: "GET" | "PUT", url: string): Promise<string> {
     const u = new URL(url);
@@ -122,7 +147,7 @@ export class B2Provider implements StorageProvider {
     const effectivePartSize = Math.max(partSize, 5 * 1024 * 1024);
     const totalParts = Math.ceil(sizeBytes / effectivePartSize);
 
-    const res = await this.aws.fetch(this.objectUrl(key, { uploads: "" }), {
+    const res = await this.send(this.objectUrl(key, { uploads: "" }), {
       method: "POST",
       headers: { "Content-Type": contentType || "application/octet-stream" },
     });
@@ -166,7 +191,7 @@ export class B2Provider implements StorageProvider {
         .join("") +
       "</CompleteMultipartUpload>";
 
-    const res = await this.aws.fetch(this.objectUrl(key, { uploadId }), {
+    const res = await this.send(this.objectUrl(key, { uploadId }), {
       method: "POST",
       headers: { "Content-Type": "application/xml" },
       body,
@@ -182,7 +207,7 @@ export class B2Provider implements StorageProvider {
   }
 
   async abortUpload({ key, uploadId }: { key: string; uploadId: string }): Promise<void> {
-    const res = await this.aws.fetch(this.objectUrl(key, { uploadId }), { method: "DELETE" });
+    const res = await this.send(this.objectUrl(key, { uploadId }), { method: "DELETE" });
     if (!res.ok && res.status !== 404) throw await s3Error(res, "AbortMultipartUpload");
   }
 
@@ -211,10 +236,10 @@ export class B2Provider implements StorageProvider {
     body: Buffer | Uint8Array;
     contentType?: string;
   }): Promise<void> {
-    const res = await this.aws.fetch(this.objectUrl(key), {
+    const res = await this.send(this.objectUrl(key), {
       method: "PUT",
       headers: { "Content-Type": contentType || "application/octet-stream" },
-      body: body as BodyInit,
+      body: body as Uint8Array,
     });
     if (!res.ok) throw await s3Error(res, "PutObject");
   }
@@ -230,9 +255,9 @@ export class B2Provider implements StorageProvider {
     partNumber: number;
     body: Buffer | Uint8Array;
   }): Promise<{ etag: string }> {
-    const res = await this.aws.fetch(this.objectUrl(key, { partNumber: String(partNumber), uploadId }), {
+    const res = await this.send(this.objectUrl(key, { partNumber: String(partNumber), uploadId }), {
       method: "PUT",
-      body: body as BodyInit,
+      body: body as Uint8Array,
     });
     if (!res.ok) throw await s3Error(res, "UploadPart");
     return { etag: (res.headers.get("ETag") || "").replace(/^"|"$/g, "") };
@@ -243,7 +268,7 @@ export class B2Provider implements StorageProvider {
   }: {
     key: string;
   }): Promise<{ stream: ReadableStream | null; contentType?: string; contentLength?: number }> {
-    const res = await this.aws.fetch(this.objectUrl(key), { method: "GET" });
+    const res = await this.send(this.objectUrl(key), { method: "GET" });
     if (!res.ok) throw await s3Error(res, "GetObject");
     const len = res.headers.get("Content-Length");
     return {
@@ -254,12 +279,12 @@ export class B2Provider implements StorageProvider {
   }
 
   async deleteObject(key: string): Promise<void> {
-    const res = await this.aws.fetch(this.objectUrl(key), { method: "DELETE" });
+    const res = await this.send(this.objectUrl(key), { method: "DELETE" });
     if (!res.ok && res.status !== 404) throw await s3Error(res, "DeleteObject");
   }
 
   async listStaleMultipartUploads(olderThanHours = 24): Promise<StaleMultipartUpload[]> {
-    const res = await this.aws.fetch(`${this.base}?uploads=`, { method: "GET" });
+    const res = await this.send(`${this.base}?uploads=`, { method: "GET" });
     if (!res.ok) throw await s3Error(res, "ListMultipartUploads");
     const xml = await res.text();
     const cutoff = Date.now() - olderThanHours * 60 * 60 * 1000;

@@ -12,7 +12,8 @@ import {
   type TrackerTask,
 } from "@/lib/tracker/types";
 import { addDays, friendlyDate, nextMonday, thisFriday, today } from "@/lib/tracker/dates";
-import { IconCalendar, IconCheck, IconClose, IconDownload, IconLock, IconMail, IconPeople, IconTrash } from "./icons";
+import { EmailViewer } from "./EmailViewer";
+import { IconCalendar, IconCheck, IconClose, IconLock, IconMail, IconPencil, IconPeople, IconTrash } from "./icons";
 
 export interface TaskDraft {
   title: string;
@@ -46,6 +47,7 @@ export function TaskSheet({ task, initial, email, canChangeSpace, onSave, onDele
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const descRef = useRef<HTMLTextAreaElement>(null);
   const dateRef = useRef<HTMLInputElement>(null);
@@ -81,8 +83,11 @@ export function TaskSheet({ task, initial, email, canChangeSpace, onSave, onDele
     const el = titleRef.current;
     if (el && !task) {
       el.focus();
-      el.setSelectionRange(el.value.length, el.value.length);
+      // From an email the subject is a suggestion: select it so typing replaces it.
+      if (email) el.select();
+      else el.setSelectionRange(el.value.length, el.value.length);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task]);
 
   useEffect(() => {
@@ -133,6 +138,7 @@ export function TaskSheet({ task, initial, email, canChangeSpace, onSave, onDele
           </button>
         </div>
 
+        <label className="tk-title-field">
         <textarea
           ref={titleRef}
           className="tk-title-input"
@@ -149,6 +155,11 @@ export function TaskSheet({ task, initial, email, canChangeSpace, onSave, onDele
           }}
           aria-label="Title"
         />
+          <IconPencil className="tk-title-pen" />
+        </label>
+        {email && !task && (
+          <p className="tk-title-hint">Title taken from the email subject — edit it to anything you like.</p>
+        )}
 
         {/* 1 · Timeline (sets the colour) */}
         <div className="tk-field">
@@ -234,23 +245,20 @@ export function TaskSheet({ task, initial, email, canChangeSpace, onSave, onDele
             onChange={(e) => set("description", e.target.value)}
             aria-label="Description"
           />
+          {emailName && (email || task?.has_email) && (
+            <button type="button" className="tk-email" onClick={() => setViewing(true)} title="Open the original email">
+              <span className="tk-email__icon"><IconMail size={16} /></span>
+              <span className="tk-email__text">
+                <b>{emailName}</b>
+                <small>
+                  {emailFrom ? `From ${emailFrom}` : "Original email"}
+                  {email ? " · attached when you save" : ""}
+                </small>
+              </span>
+              <span className="tk-email__open">Open</span>
+            </button>
+          )}
         </div>
-
-        {emailName && (
-          <div className="tk-email">
-            <span className="tk-email__icon"><IconMail size={16} /></span>
-            <span className="tk-email__text">
-              <b>{emailName}</b>
-              {emailFrom && <small>From {emailFrom}</small>}
-            </span>
-            {task?.has_email && !email && (
-              <a className="tk-chip" href={`/api/tracker/tasks/${task.id}/email`}>
-                <IconDownload /> Open original
-              </a>
-            )}
-            {email && <small className="tk-email__note">Attached when you save</small>}
-          </div>
-        )}
 
         <div className="tk-sheet__meta">
           <div className="tk-seg tk-seg--sm" role="radiogroup" aria-label="Space">
@@ -333,6 +341,12 @@ export function TaskSheet({ task, initial, email, canChangeSpace, onSave, onDele
           )}
         </div>
       </div>
+      {viewing && (
+        <EmailViewer
+          source={email ? { kind: "file", file: email.file } : { kind: "task", taskId: task!.id, name: emailName || "email.eml" }}
+          onClose={() => setViewing(false)}
+        />
+      )}
     </div>
   );
 }

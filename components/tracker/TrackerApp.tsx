@@ -6,6 +6,7 @@ import toast from "react-hot-toast";
 import { useTheme } from "@/components/ThemeProvider";
 import { daysFromToday, friendlyDate } from "@/lib/tracker/dates";
 import { EmailFormatError, parseEml } from "@/lib/tracker/eml";
+import { EmailViewer, type EmailRef } from "./EmailViewer";
 import {
   EMAIL_MAX_BYTES,
   STATUSES,
@@ -93,6 +94,7 @@ export function TrackerApp() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [space, setSpace] = useState<TaskSpace>("shared");
+  const [mailView, setMailView] = useState<EmailRef | null>(null);
   const [timelineFilter, setTimelineFilter] = useState<TaskTimeline | null>(null);
   const [typeFilter, setTypeFilter] = useState<TaskType | null>(null);
   const [query, setQuery] = useState("");
@@ -605,9 +607,19 @@ export function TrackerApp() {
                               )}
                               <span className="tk-grow" />
                               {t.has_email && (
-                                <span className="tk-meta" title={t.email_from ? `From ${t.email_from}` : "Created from an email"}>
+                                <button
+                                  type="button"
+                                  className="tk-meta tk-meta--mail"
+                                  title={t.email_from ? `Open email from ${t.email_from}` : "Open the original email"}
+                                  aria-label="Open the original email"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setMailView({ kind: "task", taskId: t.id, name: t.email_name || "email.eml" });
+                                  }}
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                >
                                   <IconMail size={13} />
-                                </span>
+                                </button>
                               )}
                               {space === "shared" && t.owner_name && (
                                 <span className="tk-avatar tk-avatar--sm" title={`Added by ${t.owner_name}`} style={colourOf(t.owner_id)}>
@@ -691,6 +703,7 @@ export function TrackerApp() {
           onDelete={sheet.mode === "edit" ? () => remove(sheet.task.id) : undefined}
         />
       )}
+      {mailView && <EmailViewer source={mailView} onClose={() => setMailView(null)} />}
     </div>
   );
 }
