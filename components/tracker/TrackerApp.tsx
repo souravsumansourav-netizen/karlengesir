@@ -186,6 +186,7 @@ export function TrackerApp() {
     status: "todo",
     space,
     dueDate: null,
+    milestones: [],
     ...over,
   });
 
@@ -237,6 +238,7 @@ export function TrackerApp() {
                   : {}),
                 ...("space" in patch ? { space: patch.space! } : {}),
                 ...("dueDate" in patch ? { due_date: patch.dueDate ?? null } : {}),
+                ...("milestones" in patch ? { milestones: patch.milestones! } : {}),
               }
             : t
         )
@@ -594,6 +596,47 @@ export function TrackerApp() {
                               <h3 className="tk-card__title">{t.title}</h3>
                             </div>
                             {t.description && <p className="tk-card__desc">{t.description}</p>}
+                            {t.milestones?.length > 0 && (() => {
+                              const doneCount = t.milestones.filter((m) => m.done).length;
+                              return (
+                                <div className="tk-card__ms">
+                                  <div className="tk-card__ms-head">
+                                    <span>Milestones</span>
+                                    <span className="tk-card__ms-bar" aria-hidden="true">
+                                      <i style={{ width: `${(doneCount / t.milestones.length) * 100}%` }} />
+                                    </span>
+                                    <span className="tk-card__ms-count">
+                                      {doneCount}/{t.milestones.length}
+                                    </span>
+                                  </div>
+                                  {t.status !== "done" && (
+                                    <ul>
+                                      {t.milestones.map((m) => (
+                                        <li key={m.id} className={m.done ? "is-done" : ""}>
+                                          <button
+                                            type="button"
+                                            className={`tk-ms__check ${m.done ? "is-on" : ""}`}
+                                            aria-pressed={m.done}
+                                            aria-label={`${m.title}: ${m.done ? "achieved, mark not achieved" : "mark achieved"}`}
+                                            onPointerDown={(e) => e.stopPropagation()}
+                                            onKeyDown={(e) => e.stopPropagation()}
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              update(t.id, {
+                                                milestones: t.milestones.map((x) => (x.id === m.id ? { ...x, done: !x.done } : x)),
+                                              }).catch(() => {});
+                                            }}
+                                          >
+                                            <IconCheck size={10} />
+                                          </button>
+                                          <span title={m.title}>{m.title}</span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </div>
+                              );
+                            })()}
                             <div className="tk-card__foot">
                               <span className="tk-tag">
                                 <span className="tk-dot" />
@@ -683,6 +726,7 @@ export function TrackerApp() {
                   status: sheet.task.status,
                   space: sheet.task.space,
                   dueDate: sheet.task.due_date,
+                  milestones: sheet.task.milestones ?? [],
                 }
               : sheet.draft
           }
@@ -696,7 +740,9 @@ export function TrackerApp() {
             (Object.keys(draft) as (keyof TaskDraft)[]).forEach((k) => {
               const current =
                 k === "dueDate" ? t.due_date : (t as unknown as Record<string, unknown>)[k];
-              if (draft[k] !== current) (patch as Record<string, unknown>)[k] = draft[k];
+              const changed =
+                k === "milestones" ? JSON.stringify(draft[k]) !== JSON.stringify(current ?? []) : draft[k] !== current;
+              if (changed) (patch as Record<string, unknown>)[k] = draft[k];
             });
             if (Object.keys(patch).length) await update(t.id, patch);
           }}

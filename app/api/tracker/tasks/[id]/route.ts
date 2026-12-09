@@ -4,6 +4,7 @@ import { getStorageProvider } from "@/lib/storage";
 import {
   TASK_COLUMNS,
   cleanDate,
+  cleanMilestones,
   cleanText,
   displayNames,
   getVisibleTask,
@@ -16,7 +17,7 @@ export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** PATCH /api/tracker/tasks/:id — any of title, description, type, timeline, status, dueDate, space. */
+/** PATCH /api/tracker/tasks/:id — any of title, description, type, timeline, status, dueDate, milestones, space. */
 export async function PATCH(request: NextRequest, ctx: Ctx) {
   const auth = await requireTrackerUser();
   if (auth instanceof NextResponse) return auth;
@@ -51,6 +52,11 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
       const d = cleanDate(body.dueDate);
       if (d === undefined) return NextResponse.json({ error: "Invalid date." }, { status: 400 });
       patch.due_date = d;
+    }
+    if ("milestones" in body) {
+      const m = cleanMilestones(body.milestones);
+      if (m === undefined) return NextResponse.json({ error: "Up to 5 milestones per task." }, { status: 400 });
+      patch.milestones = m;
     }
     if ("space" in body) {
       if (!isSpace(body.space)) return NextResponse.json({ error: "Pick Shared or Private." }, { status: 400 });

@@ -2,9 +2,11 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  MAX_MILESTONES,
   STATUSES,
   TIMELINES,
   TYPES,
+  type Milestone,
   type TaskSpace,
   type TaskStatus,
   type TaskTimeline,
@@ -23,6 +25,7 @@ export interface TaskDraft {
   status: TaskStatus;
   space: TaskSpace;
   dueDate: string | null;
+  milestones: Milestone[];
 }
 
 export interface EmailSource {
@@ -48,6 +51,37 @@ export function TaskSheet({ task, initial, email, canChangeSpace, onSave, onDele
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [closing, setClosing] = useState(false);
   const [viewing, setViewing] = useState(false);
+  // Milestones: rows are kept while the switch is off, and only dropped on save.
+  const [msOn, setMsOn] = useState(initial.milestones.length > 0);
+  const [rows, setRows] = useState<Milestone[]>(initial.milestones);
+  const msRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const [focusRow, setFocusRow] = useState<number | null>(null);
+  useEffect(() => {
+    if (focusRow !== null) {
+      msRefs.current[focusRow]?.focus();
+      setFocusRow(null);
+    }
+  }, [focusRow, rows.length]);
+  const newRow = (): Milestone => ({ id: crypto.randomUUID(), title: "", done: false });
+  const addRow = () => {
+    if (rows.length >= MAX_MILESTONES) return;
+    setRows((r) => [...r, newRow()]);
+    setFocusRow(rows.length);
+  };
+  const setRow = (i: number, patch: Partial<Milestone>) =>
+    setRows((r) => r.map((m, j) => (j === i ? { ...m, ...patch } : m)));
+  const removeRow = (i: number) => {
+    setRows((r) => r.filter((_, j) => j !== i));
+    setFocusRow(Math.max(0, i - 1));
+  };
+  const toggleMilestones = () => {
+    const on = !msOn;
+    setMsOn(on);
+    if (on && rows.length === 0) {
+      setRows([newRow()]);
+      setFocusRow(0);
+    }
+  };
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const descRef = useRef<HTMLTextAreaElement>(null);
   const dateRef = useRef<HTMLInputElement>(null);
@@ -63,7 +97,10 @@ export function TaskSheet({ task, initial, email, canChangeSpace, onSave, onDele
     if (!d.title.trim() || saving) return;
     setSaving(true);
     try {
-      await onSave({ ...d, title: d.title.trim(), description: d.description.trim() });
+      const milestones = msOn
+        ? rows.map((m) => ({ ...m, title: m.title.trim() })).filter((m) => m.title)
+        : [];
+      await onSave({ ...d, title: d.title.trim(), description: d.description.trim(), milestones });
       close();
     } catch {
       setSaving(false);
@@ -257,6 +294,83 @@ export function TaskSheet({ task, initial, email, canChangeSpace, onSave, onDele
               </span>
               <span className="tk-email__open">Open</span>
             </button>
+          )}
+        </div>
+
+        {/* 5 · Milestones (optional) */}
+        <div className="tk-field">
+          <div className="tk-label-row">
+            <span className="tk-label" id="tk-ms-label">
+              Milestones
+              {msOn && rows.some((m) => m.title.trim()) && (
+                <span className="tk-label__count">
+                  {rows.filter((m) => m.done && m.title.trim()).length}/{rows.filter((m) => m.title.trim()).length}
+                </span>
+              )}
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={msOn}
+              aria-labelledby="tk-ms-label"
+              className={`tk-switch ${msOn ? "is-on" : ""}`}
+              onClick={toggleMilestones}
+            >
+              <span className="tk-switch__knob" />
+            </button>
+          </div>
+          {msOn && (
+            <div className="tk-ms">
+              {rows.map((m, i) => (
+                <div key={m.id} className={`tk-ms__row ${m.done ? "is-done" : ""}`}>
+                  <button
+                    type="button"
+                    className={`tk-ms__check ${m.done ? "is-on" : ""}`}
+                    aria-label={m.done ? `Mark milestone ${i + 1} not achieved` : `Mark milestone ${i + 1} achieved`}
+                    aria-pressed={m.done}
+                    onClick={() => setRow(i, { done: !m.done })}
+                  >
+                    <IconCheck size={10} />
+                  </button>
+                  <input
+                    ref={(el) => {
+                      msRefs.current[i] = el;
+                    }}
+                    className="tk-ms__input"
+                    value={m.title}
+                    maxLength={200}
+                    placeholder={`Milestone ${i + 1}`}
+                    aria-label={`Milestone ${i + 1}`}
+                    onChange={(e) => setRow(i, { title: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) {
+                        e.preventDefault();
+                        if (i === rows.length - 1) addRow();
+                        else setFocusRow(i + 1);
+                      } else if (e.key === "Backspace" && !m.title && rows.length > 1) {
+                        e.preventDefault();
+                        removeRow(i);
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="tk-ms__remove"
+                    aria-label={`Remove milestone ${i + 1}`}
+                    onClick={() => (rows.length > 1 ? removeRow(i) : setRows([newRow()]))}
+                  >
+                    <IconClose size={12} />
+                  </button>
+                </div>
+              ))}
+              {rows.length < MAX_MILESTONES ? (
+                <button type="button" className="tk-ms__add" onClick={addRow}>
+                  + Add milestone
+                </button>
+              ) : (
+                <p className="tk-ms__max">Up to {MAX_MILESTONES} milestones.</p>
+              )}
+            </div>
           )}
         </div>
 

@@ -1,17 +1,22 @@
 import { NextResponse } from "next/server";
 import { hasFullAccess, requireUser } from "@/lib/auth/server";
 import { driveDb } from "@/lib/drive/server";
-import type { TrackerTask } from "./types";
+import { MAX_MILESTONES, type Milestone, type TrackerTask } from "./types";
 
 /** Columns sent to the browser (never the storage key itself). */
 export const TASK_COLUMNS =
-  "id, owner_id, space, title, description, type, timeline, status, due_date, email_key, email_name, email_from, email_date, created_at, updated_at, completed_at";
+  "id, owner_id, space, title, description, type, timeline, status, due_date, milestones, email_key, email_name, email_from, email_date, created_at, updated_at, completed_at";
 
 type Row = Omit<TrackerTask, "has_email" | "owner_name"> & { email_key: string | null };
 
 export function publicTask(row: Row, names?: Map<string, string>): TrackerTask {
   const { email_key, ...rest } = row;
-  return { ...rest, has_email: !!email_key, owner_name: names?.get(row.owner_id) };
+  return {
+    ...rest,
+    milestones: Array.isArray(rest.milestones) ? rest.milestones : [],
+    has_email: !!email_key,
+    owner_name: names?.get(row.owner_id),
+  };
 }
 
 /**
@@ -56,4 +61,20 @@ export function cleanDate(v: unknown): string | null | undefined {
   if (v === null || v === "") return null;
   if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return undefined;
   return Number.isNaN(Date.parse(v)) ? undefined : v;
+}
+
+/** Milestones from the browser: drops blank ones, caps the count and lengths. undefined = invalid. */
+export function cleanMilestones(v: unknown): Milestone[] | undefined {
+  if (v === null) return [];
+  if (!Array.isArray(v)) return undefined;
+  const out: Milestone[] = [];
+  for (const m of v) {
+    if (!m || typeof m !== "object") return undefined;
+    const title = cleanText((m as Milestone).title, 200).replace(/\n+/g, " ");
+    if (!title) continue;
+    const rawId = (m as Milestone).id;
+    const id = typeof rawId === "string" && /^[\w-]{1,40}$/.test(rawId) ? rawId : crypto.randomUUID();
+    out.push({ id, title, done: (m as Milestone).done === true });
+  }
+  return out.length > MAX_MILESTONES ? undefined : out;
 }

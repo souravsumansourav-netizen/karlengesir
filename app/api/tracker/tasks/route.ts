@@ -3,6 +3,7 @@ import { driveDb } from "@/lib/drive/server";
 import {
   TASK_COLUMNS,
   cleanDate,
+  cleanMilestones,
   cleanText,
   displayNames,
   publicTask,
@@ -55,6 +56,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid status." }, { status: 400 });
     }
     if (dueDate === undefined) return NextResponse.json({ error: "Invalid date." }, { status: 400 });
+    const milestones = cleanMilestones(body.milestones ?? []);
+    if (milestones === undefined) return NextResponse.json({ error: "Up to 5 milestones per task." }, { status: 400 });
 
     const email = body.email && typeof body.email === "object" ? body.email : null;
     const emailDate = email?.date && !Number.isNaN(Date.parse(email.date)) ? new Date(email.date).toISOString() : null;
@@ -70,6 +73,7 @@ export async function POST(request: NextRequest) {
         space: body.space,
         status: body.status || "todo",
         due_date: dueDate,
+        milestones,
         email_from: email ? cleanText(email.from, 300) || null : null,
         email_date: emailDate,
       })

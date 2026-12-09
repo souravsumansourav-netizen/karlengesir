@@ -489,6 +489,7 @@ button.tk-stat:active { transform: scale(0.985); }
 }
 .tk-card.is-done .tk-card__title { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--ink-3); }
 .tk-card.is-done .tk-card__desc { display: none; }
+.tk-card.is-done .tk-card__ms { opacity: 0.7; }
 
 .tk-card__row { display: flex; align-items: flex-start; gap: 10px; }
 .tk-card__title {
@@ -514,6 +515,66 @@ button.tk-stat:active { transform: scale(0.985); }
   overflow: hidden;
   white-space: pre-line;
 }
+/* Milestones on the note: hand-ticked checklist with a slim progress line */
+.tk-card__ms { margin: 10px 0 0 28px; min-width: 0; }
+.tk-card__ms-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.tk-card__ms-bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+}
+.tk-card__ms-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #34c759;
+  transition: width 300ms var(--ease-out);
+}
+.tk-card__ms-count { font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.tk-card__ms ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.tk-card__ms li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink);
+}
+.tk-card__ms li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-card__ms li.is-done span { color: var(--ink-3); text-decoration: line-through; }
+
+/* Shared milestone tick (card + sheet): a rounded square, so it reads apart from the task's round check */
+.tk-ms__check {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 4.5px;
+  border: 1.5px solid var(--ink-3, var(--text-muted));
+  background: rgba(255, 255, 255, 0.4);
+  color: transparent;
+  cursor: pointer;
+  transition: background 180ms var(--ease-out), border-color 180ms, color 180ms, transform 140ms var(--ease-out);
+}
+.tk-ms__check:hover { border-color: #34c759; color: #34c759; }
+.tk-ms__check:active { transform: scale(0.85); }
+.tk-ms__check.is-on { background: #34c759; border-color: #34c759; color: #fff; }
+.tk-ms__check:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 .tk-card__foot {
   margin: 12px 0 0 28px;
   display: flex;
@@ -834,6 +895,114 @@ button.tk-stat:active { transform: scale(0.985); }
 }
 .tk-desc:focus { box-shadow: var(--glow); }
 .tk-desc::placeholder { color: var(--text-muted); }
+
+/* Milestones in the sheet */
+.tk-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 7px;
+}
+.tk-label-row .tk-label { margin: 0 0 0 2px; display: inline-flex; align-items: center; gap: 8px; }
+.tk-label__count {
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: var(--fill);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+.tk-switch {
+  position: relative;
+  flex: none;
+  width: 42px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 99px;
+  background: var(--fill-strong);
+  cursor: pointer;
+  transition: background-color 220ms var(--ease-out);
+}
+.tk-switch.is-on { background: #34c759; }
+.tk-switch:focus-visible { outline: 0; box-shadow: var(--glow); }
+.tk-switch__knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.18), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  transition: transform 260ms cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+.tk-switch.is-on .tk-switch__knob { transform: translateX(16px); }
+.tk-ms {
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--fill);
+  animation: tkFade 200ms var(--ease-out);
+}
+.tk-ms__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 4px 2px 8px;
+  border-radius: 10px;
+}
+.tk-ms__row:focus-within { background: var(--sheet); }
+.tk-ms__row .tk-ms__check { width: 18px; height: 18px; border-radius: 5.5px; background: transparent; }
+.tk-ms__row .tk-ms__check.is-on { background: #34c759; }
+.tk-ms__input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: 400 15px/1.3 var(--font);
+  letter-spacing: -0.01em;
+}
+.tk-ms__input::placeholder { color: var(--text-muted); }
+.tk-ms__row.is-done .tk-ms__input { color: var(--text-muted); text-decoration: line-through; }
+.tk-ms__remove {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 150ms, background-color 150ms;
+}
+.tk-ms__row:hover .tk-ms__remove,
+.tk-ms__row:focus-within .tk-ms__remove,
+.tk-ms__remove:focus-visible { opacity: 1; }
+.tk-ms__remove:hover { background: var(--fill-strong); color: var(--text-primary); }
+@media (hover: none) { .tk-ms__remove { opacity: 0.7; } }
+.tk-ms__add {
+  justify-self: start;
+  margin: 2px 0 2px 4px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent);
+  font: 600 13.5px/1 var(--font);
+  cursor: pointer;
+}
+.tk-ms__add:hover { background: var(--fill-strong); }
+.tk-ms__max { margin: 4px 8px; font-size: 12.5px; color: var(--text-muted); }
 
 /* Email attachment card, sits under the details like an attachment in Mail */
 .tk-email {

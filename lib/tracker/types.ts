@@ -3,6 +3,15 @@ export type TaskType = "operational" | "tactical" | "strategic" | "data";
 export type TaskTimeline = "immediate" | "short" | "long";
 export type TaskStatus = "todo" | "doing" | "done";
 
+export interface Milestone {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
+/** A task can carry a few optional milestones, each ticked off on its own. */
+export const MAX_MILESTONES = 5;
+
 export interface TrackerTask {
   id: string;
   owner_id: string;
@@ -13,6 +22,7 @@ export interface TrackerTask {
   timeline: TaskTimeline;
   status: TaskStatus;
   due_date: string | null; // YYYY-MM-DD
+  milestones: Milestone[];
   email_name: string | null;
   email_from: string | null;
   email_date: string | null;
