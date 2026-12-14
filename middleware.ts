@@ -30,6 +30,9 @@ const PUBLIC_PREFIXES = [
   "/api/auth/",
   "/api/drive/public/",
   "/api/drive/download/", // checks link token or session itself
+  "/api/cron/", // checks CRON_SECRET itself (called by Google Cloud Scheduler)
+  "/sw.js", // service worker for Tracker notifications
+  "/manifest.webmanifest",
 ];
 
 const DRIVE_PREFIXES = [

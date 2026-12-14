@@ -42,3 +42,5 @@ export const IconCheck = ({ size = 16, className }: P) => svg(size, className, <
 export const IconDownload = ({ size = 14, className }: P) => svg(size, className, <path d="M12 4v11m0 0-4-4m4 4 4-4M5 19.5h14" />);
 export const IconTracker = ({ size = 18, className }: P) =>
   svg(size, className, <><rect x="3.5" y="4" width="5" height="16" rx="1.6" /><rect x="10" y="4" width="5" height="10" rx="1.6" /><rect x="16.5" y="4" width="4" height="6" rx="1.4" /></>, 1.9);
+export const IconBell = ({ size = 18, className }: P) =>
+  svg(size, className, <><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15l1.5-2Z" /><path d="M10 20.5a2.2 2.2 0 0 0 4 0" /></>);

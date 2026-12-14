@@ -97,3 +97,53 @@ Turn off **Dry run**.
 
 The `cloudflare-deploy` and `main` branches are untouched. Once Cloud Run works, you can
 disconnect the Cloudflare build so it stops building on every push.
+
+---
+
+## Tracker: daily deadline reminders (9:30 AM)
+
+Each task's owner gets one browser notification every morning listing their open tasks
+that are overdue, due today or due tomorrow. It works for shared and private tasks.
+Google Cloud Scheduler starts the run, because Cloud Run sleeps when nobody is using it.
+
+### 1. Database
+In the Supabase SQL Editor, run `supabase/tracker-reminders.sql` once.
+
+### 2. Keys on Cloud Run
+The three values are in your local `.env.local` (generated for you; never commit them).
+Open Cloud Run, select `karlengesir`, click **Edit & deploy new revision**, then open
+**Variables & Secrets**:
+
+| Name | How | Value |
+|---|---|---|
+| `VAPID_PUBLIC_KEY` | Environment variable (not secret) | `VAPID_PUBLIC_KEY` from `.env.local` |
+| `VAPID_PRIVATE_KEY` | **Reference a secret** → create new | `VAPID_PRIVATE_KEY` from `.env.local` |
+| `CRON_SECRET` | **Reference a secret** → create new | `CRON_SECRET` from `.env.local` |
+
+Expose both secrets as environment variables with the same name, version `latest`. Click **Deploy**.
+
+Keep the VAPID keys stable. If they change, everyone has to turn notifications on again.
+
+### 3. The 9:30 AM job
+Open **Cloud Scheduler**, enable the API if asked, and click **Create job**:
+
+- Name: `tracker-reminders`. Region: `asia-south1`.
+- Frequency: `30 9 * * *`. Timezone: **India Standard Time (Asia/Kolkata)**.
+- Target type: **HTTP**.
+  - URL: `https://<your-cloud-run-address>/api/cron/reminders`
+  - HTTP method: `POST`
+  - Add a header. Name: `Authorization`. Value: `Bearer <CRON_SECRET>` (the word Bearer, a space, then the secret).
+- Retry config: max retry attempts `3`, attempt deadline `180s`.
+
+Click **Create**, then **Force run** once. In the job's logs you should see a 200 response.
+Cloud Run's logs show a line like `[reminders] 2026-12-10 { people: 1, sent: 1, … }`.
+A retry on the same day never sends twice.
+
+### 4. Turn it on for each device
+Open the Tracker and click the **bell** in the top bar, then **Turn on for this device**,
+then **Send a test**.
+
+- **iPhone (iOS 16.4 or later):** in Safari tap **Share → Add to Home Screen**. Open Tracker
+  from the Home Screen icon, then use the bell. It doesn't work in a normal Safari tab.
+- **Android, Windows and Mac browsers:** works directly in the browser.
+- **Blocked?** Click the icon next to the address bar, set Notifications to **Allow**, then reload.
