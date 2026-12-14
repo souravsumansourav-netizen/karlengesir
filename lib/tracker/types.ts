@@ -7,10 +7,26 @@ export interface Milestone {
   id: string;
   title: string;
   done: boolean;
+  /** Day it was ticked (YYYY-MM-DD); set by the server. */
+  done_on?: string | null;
 }
 
-/** A task can carry a few optional milestones, each ticked off on its own. */
-export const MAX_MILESTONES = 5;
+/** A task's milestones form its journey (shown as a map), each ticked off on its own. */
+export const MAX_MILESTONES = 12;
+
+/** A group of work: built-in ("both" spaces) or added by someone in Shared / Private. */
+export interface TrackerCategory {
+  id: string;
+  space: "both" | TaskSpace;
+  name: string;
+  color: string;
+  position: number;
+  /** The caller may rename / delete it. */
+  editable: boolean;
+}
+
+/** Colours offered for a new category (Apple system colours, readable in both themes). */
+export const CATEGORY_COLOURS = ["#0a84ff", "#ff375f", "#ff9f0a", "#30b0c7", "#5e5ce6", "#34c759", "#bf5af2", "#8e8e93"];
 
 export interface TrackerTask {
   id: string;
@@ -23,6 +39,7 @@ export interface TrackerTask {
   status: TaskStatus;
   due_date: string | null; // YYYY-MM-DD
   milestones: Milestone[];
+  category_id: string | null;
   email_name: string | null;
   email_from: string | null;
   email_date: string | null;
@@ -58,6 +75,17 @@ export const STATUSES: { key: TaskStatus; label: string }[] = [
   { key: "doing", label: "In progress" },
   { key: "done", label: "Done" },
 ];
+
+export const STATUS_COLOUR: Record<TaskStatus, string> = { todo: "#8e8e93", doing: "#0a84ff", done: "#34c759" };
+
+/** Status follows the milestones: first tick → In progress, last tick → Done. */
+export function statusFromMilestones(ms: Milestone[], current: TaskStatus): TaskStatus {
+  if (!ms.length) return current;
+  const done = ms.filter((m) => m.done).length;
+  if (done === ms.length) return "done";
+  if (done > 0) return "doing";
+  return current === "done" ? "doing" : current;
+}
 
 export const isType = (v: unknown): v is TaskType => TYPES.some((t) => t.key === v);
 export const isTimeline = (v: unknown): v is TaskTimeline => TIMELINES.some((t) => t.key === v);

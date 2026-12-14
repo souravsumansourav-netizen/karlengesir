@@ -16,9 +16,12 @@ import {
   type TaskStatus,
   type TaskTimeline,
   type TaskType,
+  statusFromMilestones,
+  type TrackerCategory,
   type TrackerMe,
   type TrackerTask,
 } from "@/lib/tracker/types";
+import { CategoryEditor, CategoryMap, IconMap, MiniJourney, StatusTabs } from "./Categories";
 import { TaskSheet, type EmailSource, type TaskDraft } from "./TaskSheet";
 import {
   IconApps,
@@ -27,6 +30,7 @@ import {
   IconLock,
   IconMail,
   IconMoon,
+  IconPencil,
   IconPeople,
   IconPlus,
   IconSearch,
@@ -99,8 +103,13 @@ export function TrackerApp() {
   const [typeFilter, setTypeFilter] = useState<TaskType | null>(null);
   const [query, setQuery] = useState("");
   const [sheet, setSheet] = useState<SheetState | null>(null);
-  const [dragId, setDragId] = useState<string | null>(null);
-  const [dropCol, setDropCol] = useState<TaskStatus | null>(null);
+  const [categories, setCategories] = useState<TrackerCategory[]>([]);
+  const [tab, setTab] = useState<TaskStatus>("todo");
+  /** A category id, "none" for Uncategorised, or null for all. */
+  const [catFilter, setCatFilter] = useState<string | null>(null);
+  const [catEditor, setCatEditor] = useState<{ id: string | null } | null>(null);
+  const [mapCat, setMapCat] = useState<string | null>(null);
+  const [showOlder, setShowOlder] = useState(false);
   const [fileOver, setFileOver] = useState(false);
   const [appsOpen, setAppsOpen] = useState(false);
   const [fresh, setFresh] = useState<string | null>(null);
@@ -110,9 +119,13 @@ export function TrackerApp() {
   /* ── data ── */
   const load = useCallback(async (quiet = false) => {
     try {
-      const d = await api<{ me: TrackerMe; tasks: TrackerTask[] }>("/api/tracker/tasks");
+      const [d, c] = await Promise.all([
+        api<{ me: TrackerMe; tasks: TrackerTask[] }>("/api/tracker/tasks"),
+        api<{ categories: TrackerCategory[] }>("/api/tracker/categories").catch(() => null),
+      ]);
       setMe(d.me);
       setTasks(d.tasks);
+      if (c) setCategories(c.categories);
       setLoadError(null);
     } catch (err) {
       if (!quiet) setLoadError(err instanceof Error ? err.message : "Could not load tasks");
@@ -143,6 +156,7 @@ export function TrackerApp() {
 
   const chooseSpace = (s: TaskSpace) => {
     setSpace(s);
+    setCatFilter(null);
     try {
       localStorage.setItem("tk-space", s);
     } catch {
@@ -164,6 +178,36 @@ export function TrackerApp() {
         (!q || t.title.toLowerCase().includes(q) || t.description.toLowerCase().includes(q))
     );
   }, [inSpace, timelineFilter, typeFilter, query]);
+
+  /** Categories usable in this space: built-ins plus ones added here. */
+  const spaceCats = useMemo(() => categories.filter((c) => c.space === "both" || c.space === space), [categories, space]);
+  const catOf = useCallback(
+    (t: TrackerTask) => (t.category_id && spaceCats.some((c) => c.id === t.category_id) ? t.category_id : "none"),
+    [spaceCats]
+  );
+  const tabCounts = useMemo(() => {
+    const c: Record<TaskStatus, number> = { todo: 0, doing: 0, done: 0 };
+    for (const t of visible) if (!catFilter || catOf(t) === catFilter) c[t.status]++;
+    return c;
+  }, [visible, catFilter, catOf]);
+  const OLDER_DAYS = 30;
+  const inTab = useMemo(() => {
+    const list = visible.filter((t) => t.status === tab);
+    if (tab !== "done" || showOlder) return list;
+    const cutoff = Date.now() - OLDER_DAYS * 86_400_000;
+    return list.filter((t) => Date.parse(t.completed_at || t.updated_at) >= cutoff);
+  }, [visible, tab, showOlder]);
+  const hiddenOlder = tab === "done" && !showOlder ? visible.filter((t) => t.status === "done").length - inTab.length : 0;
+  const sections = useMemo(() => {
+    const groups = [
+      ...spaceCats.map((c) => ({ id: c.id, name: c.name, color: c.color, cat: c as TrackerCategory | null })),
+      { id: "none", name: "Uncategorised", color: "#8e8e93", cat: null },
+    ];
+    return groups
+      .filter((g) => !catFilter || g.id === catFilter)
+      .map((g) => ({ ...g, list: sortTasks(inTab.filter((t) => catOf(t) === g.id), tab) }))
+      .filter((g) => g.list.length > 0);
+  }, [spaceCats, inTab, catFilter, catOf, tab]);
 
   const people = useMemo(() => [...new Set(tasks.map((t) => t.owner_id).concat(me ? [me.id] : []))].sort(), [tasks, me]);
   const colourOf = (id: string) => avatarStyle(people.indexOf(id));
@@ -187,6 +231,7 @@ export function TrackerApp() {
     space,
     dueDate: null,
     milestones: [],
+    categoryId: catFilter && catFilter !== "none" ? catFilter : null,
     ...over,
   });
 
@@ -239,6 +284,7 @@ export function TrackerApp() {
                 ...("space" in patch ? { space: patch.space! } : {}),
                 ...("dueDate" in patch ? { due_date: patch.dueDate ?? null } : {}),
                 ...("milestones" in patch ? { milestones: patch.milestones! } : {}),
+                ...("categoryId" in patch ? { category_id: patch.categoryId ?? null } : {}),
               }
             : t
         )
@@ -322,14 +368,74 @@ export function TrackerApp() {
   /* ── drag & drop: cards between columns, .eml files onto the board ── */
   const isFileDrag = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
 
-  const onCardDrop = (status: TaskStatus) => {
-    const id = dragId;
-    setDragId(null);
-    setDropCol(null);
-    const t = tasks.find((x) => x.id === id);
-    if (t && t.status !== status) {
-      update(t.id, { status }).catch(() => {});
-      if (status === "done") toast.success("Nice — marked done", { icon: "✓" });
+  /** Tick a milestone (from a card or the map). Status follows; a change gets an Undo. */
+  const toggleMilestone = (t: TrackerTask, milestoneId: string) => {
+    const milestones = t.milestones.map((m) =>
+      m.id === milestoneId ? { ...m, done: !m.done, done_on: !m.done ? new Date().toISOString().slice(0, 10) : null } : m
+    );
+    const status = statusFromMilestones(milestones, t.status);
+    const patch: Partial<TaskDraft> = { milestones };
+    if (status !== t.status) patch.status = status;
+    update(t.id, patch)
+      .then(() => {
+        if (status === t.status) return;
+        toast(
+          (tt) => (
+            <span className="tv-toast">
+              <span>
+                <b>{t.title}</b> moved to {STATUSES.find((x) => x.key === status)?.label}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  toast.dismiss(tt.id);
+                  update(t.id, { milestones: t.milestones, status: t.status }).catch(() => {});
+                }}
+              >
+                Undo
+              </button>
+            </span>
+          ),
+          { id: `moved-${t.id}`, duration: 5000 }
+        );
+      })
+      .catch(() => {});
+  };
+
+  const saveCategory = async (id: string | null, v: { name: string; color: string }) => {
+    try {
+      if (id) {
+        const { category } = await api<{ category: TrackerCategory }>(`/api/tracker/categories/${id}`, {
+          method: "PATCH",
+          body: JSON.stringify(v),
+        });
+        setCategories((all) => all.map((c) => (c.id === id ? category : c)));
+      } else {
+        const { category } = await api<{ category: TrackerCategory }>("/api/tracker/categories", {
+          method: "POST",
+          body: JSON.stringify({ ...v, space }),
+        });
+        setCategories((all) => [...all, category]);
+        toast.success(`Added “${category.name}”`);
+      }
+      setCatEditor(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save the category");
+      throw err;
+    }
+  };
+
+  const deleteCategory = async (id: string) => {
+    try {
+      await api(`/api/tracker/categories/${id}`, { method: "DELETE" });
+      setCategories((all) => all.filter((c) => c.id !== id));
+      setTasks((all) => all.map((t) => (t.category_id === id ? { ...t, category_id: null } : t)));
+      if (catFilter === id) setCatFilter(null);
+      setCatEditor(null);
+      toast.success("Category removed");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not remove the category");
+      throw err;
     }
   };
 
@@ -507,7 +613,46 @@ export function TrackerApp() {
           </label>
         </section>
 
-        {/* ── Board ── */}
+        {/* ── Status (one view at a time) and categories ── */}
+        <StatusTabs value={tab} counts={tabCounts} onChange={(t) => { setTab(t); setShowOlder(false); }} />
+
+        <div className="tv-cats" role="group" aria-label="Filter by category">
+          <button type="button" className={`tv-cat ${!catFilter ? "is-active" : ""}`} aria-pressed={!catFilter} onClick={() => setCatFilter(null)}>
+            All
+          </button>
+          {[...spaceCats, ...(visible.some((t) => catOf(t) === "none") ? [{ id: "none", name: "Uncategorised", color: "#8e8e93" }] : [])].map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              className={`tv-cat ${catFilter === c.id ? "is-active" : ""}`}
+              aria-pressed={catFilter === c.id}
+              style={{ ["--cat" as string]: c.color }}
+              onClick={() => setCatFilter((f) => (f === c.id ? null : c.id))}
+            >
+              <span className="tv-cat__dot" />
+              {c.name}
+              <span className="tv-cat__n">{inTab.filter((t) => catOf(t) === c.id).length}</span>
+            </button>
+          ))}
+          <div className="tk-pop">
+            <button
+              type="button"
+              className="tv-cat tv-cat--new"
+              aria-expanded={catEditor?.id === null}
+              onClick={(e) => {
+                e.stopPropagation();
+                setCatEditor((v) => (v && v.id === null ? null : { id: null }));
+              }}
+            >
+              <IconPlus size={14} /> New category
+            </button>
+            {catEditor && catEditor.id === null && (
+              <CategoryEditor onSave={(v) => saveCategory(null, v)} onClose={() => setCatEditor(null)} />
+            )}
+          </div>
+        </div>
+
+        {/* ── Sections: one per category, notes in a grid ── */}
         {loadError ? (
           <div className="tk-empty">
             <h2>Couldn&apos;t load tasks</h2>
@@ -516,189 +661,158 @@ export function TrackerApp() {
               Try again
             </button>
           </div>
+        ) : loading ? (
+          <div className="tv-grid tv-grid--loading">
+            {[0, 1, 2].map((i) => <div key={i} className="tk-card tk-card--skeleton" aria-hidden="true" />)}
+          </div>
         ) : (
-          <section className="tk-board">
-            {STATUSES.map((col) => {
-              const list = sortTasks(visible.filter((t) => t.status === col.key), col.key);
-              return (
-                <div
-                  key={col.key}
-                  className={`tk-col tk-col--${col.key} ${dropCol === col.key ? "is-drop" : ""}`}
-                  onDragOver={(e) => {
-                    if (!dragId) return;
-                    e.preventDefault();
-                    e.dataTransfer.dropEffect = "move";
-                    if (dropCol !== col.key) setDropCol(col.key);
-                  }}
-                  onDragLeave={(e) => {
-                    if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropCol((c) => (c === col.key ? null : c));
-                  }}
-                  onDrop={(e) => {
-                    if (!dragId) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onCardDrop(col.key);
-                  }}
-                >
-                  <div className="tk-col__head">
-                    <span className="tk-col__title">
-                      {col.key === "done" ? <IconCheck size={14} /> : <span className={`tk-ring tk-ring--${col.key}`} />}
-                      {col.label}
-                    </span>
-                    <span className="tk-col__count">{list.length}</span>
-                  </div>
-
-                  <div className="tk-col__list">
-                    {loading &&
-                      [0, 1].map((i) => <div key={i} className="tk-card tk-card--skeleton" aria-hidden="true" />)}
-                    {!loading &&
-                      list.map((t) => {
-                        const overdue = t.status !== "done" && t.due_date && daysFromToday(t.due_date) < 0;
-                        const soon = t.status !== "done" && t.due_date && daysFromToday(t.due_date) <= 1 && !overdue;
-                        return (
-                          <article
-                            key={t.id}
-                            className={`tk-card tk-tl--${t.timeline} ${dragId === t.id ? "is-dragging" : ""} ${fresh === t.id ? "is-fresh" : ""} ${t.status === "done" ? "is-done" : ""}`}
-                            style={{ ["--tilt" as string]: tilt(t.id) }}
-                            draggable
-                            tabIndex={0}
-                            role="button"
-                            aria-label={`${t.title}. ${TIMELINES.find((x) => x.key === t.timeline)?.label}, ${typeLabel(t.type)}. Open`}
-                            onDragStart={(e) => {
-                              setDragId(t.id);
-                              e.dataTransfer.effectAllowed = "move";
-                              e.dataTransfer.setData("text/plain", t.id);
-                            }}
-                            onDragEnd={() => {
-                              setDragId(null);
-                              setDropCol(null);
-                            }}
-                            onClick={() => setSheet({ mode: "edit", task: t })}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                e.preventDefault();
-                                setSheet({ mode: "edit", task: t });
-                              }
-                            }}
-                          >
-                            <div className="tk-card__row">
-                              <button
-                                type="button"
-                                className={`tk-check ${t.status === "done" ? "is-on" : ""}`}
-                                aria-label={t.status === "done" ? "Mark not done" : "Mark done"}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  update(t.id, { status: t.status === "done" ? "todo" : "done" }).catch(() => {});
-                                }}
-                              >
-                                <IconCheck size={12} />
-                              </button>
-                              <h3 className="tk-card__title">{t.title}</h3>
-                            </div>
-                            {t.description && <p className="tk-card__desc">{t.description}</p>}
-                            {t.milestones?.length > 0 && (() => {
-                              const doneCount = t.milestones.filter((m) => m.done).length;
-                              return (
-                                <div className="tk-card__ms">
-                                  <div className="tk-card__ms-head">
-                                    <span>Milestones</span>
-                                    <span className="tk-card__ms-bar" aria-hidden="true">
-                                      <i style={{ width: `${(doneCount / t.milestones.length) * 100}%` }} />
-                                    </span>
-                                    <span className="tk-card__ms-count">
-                                      {doneCount}/{t.milestones.length}
-                                    </span>
-                                  </div>
-                                  {t.status !== "done" && (
-                                    <ul>
-                                      {t.milestones.map((m) => (
-                                        <li key={m.id} className={m.done ? "is-done" : ""}>
-                                          <button
-                                            type="button"
-                                            className={`tk-ms__check ${m.done ? "is-on" : ""}`}
-                                            aria-pressed={m.done}
-                                            aria-label={`${m.title}: ${m.done ? "achieved, mark not achieved" : "mark achieved"}`}
-                                            onPointerDown={(e) => e.stopPropagation()}
-                                            onKeyDown={(e) => e.stopPropagation()}
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              update(t.id, {
-                                                milestones: t.milestones.map((x) => (x.id === m.id ? { ...x, done: !x.done } : x)),
-                                              }).catch(() => {});
-                                            }}
-                                          >
-                                            <IconCheck size={10} />
-                                          </button>
-                                          <span title={m.title}>{m.title}</span>
-                                        </li>
-                                      ))}
-                                    </ul>
-                                  )}
-                                </div>
-                              );
-                            })()}
-                            <div className="tk-card__foot">
-                              <span className="tk-tag">
-                                <span className="tk-dot" />
-                                {typeLabel(t.type)}
-                              </span>
-                              {t.due_date && (
-                                <span className={`tk-due ${overdue ? "is-overdue" : soon ? "is-soon" : ""}`}>
-                                  <IconCalendar size={12} />
-                                  {friendlyDate(t.due_date)}
-                                </span>
-                              )}
-                              <span className="tk-grow" />
-                              {t.has_email && (
-                                <button
-                                  type="button"
-                                  className="tk-meta tk-meta--mail"
-                                  title={t.email_from ? `Open email from ${t.email_from}` : "Open the original email"}
-                                  aria-label="Open the original email"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setMailView({ kind: "task", taskId: t.id, name: t.email_name || "email.eml" });
-                                  }}
-                                  onPointerDown={(e) => e.stopPropagation()}
-                                >
-                                  <IconMail size={13} />
-                                </button>
-                              )}
-                              {space === "shared" && t.owner_name && (
-                                <span className="tk-avatar tk-avatar--sm" title={`Added by ${t.owner_name}`} style={colourOf(t.owner_id)}>
-                                  {t.owner_name.slice(0, 1).toUpperCase()}
-                                </span>
-                              )}
-                            </div>
-                          </article>
-                        );
-                      })}
-                    {!loading && !list.length && (
-                      <div className="tk-col__empty">
-                        {col.key === "todo"
-                          ? filtersOn
-                            ? "Nothing matches these filters."
-                            : "All clear. Add a task or drop an email here."
-                          : col.key === "doing"
-                            ? "Drag a task here when you start it."
-                            : "Finished tasks land here."}
-                      </div>
-                    )}
-                  </div>
-
-                  {col.key !== "done" && (
+          <div key={`${tab}-${catFilter}-${space}`} className="tv-sections">
+            {sections.map((g, si) => (
+              <section key={g.id} className="tv-section" style={{ ["--cat" as string]: g.color, ["--si" as string]: si }} aria-label={g.name}>
+                <header className="tv-section__head">
+                  <span className="tv-section__mark" />
+                  <h2>{g.name}</h2>
+                  <span className="tv-section__n">
+                    {g.list.length} {g.list.length === 1 ? "task" : "tasks"}
+                  </span>
+                  <span className="tk-grow" />
+                  {g.cat?.editable && (
+                    <div className="tk-pop">
+                      <button
+                        type="button"
+                        className="tk-iconbtn tv-section__edit"
+                        aria-label={`Edit ${g.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setCatEditor((v) => (v?.id === g.id ? null : { id: g.id }));
+                        }}
+                      >
+                        <IconPencil size={14} />
+                      </button>
+                      {catEditor?.id === g.id && (
+                        <CategoryEditor
+                          category={g.cat}
+                          align="right"
+                          onSave={(v) => saveCategory(g.id, v)}
+                          onDelete={() => deleteCategory(g.id)}
+                          onClose={() => setCatEditor(null)}
+                        />
+                      )}
+                    </div>
+                  )}
+                  {tab !== "done" && (
                     <button
                       type="button"
-                      className="tk-col__add"
-                      onClick={() => setSheet({ mode: "create", draft: blankDraft({ status: col.key }) })}
+                      className="tk-iconbtn"
+                      aria-label={`New task in ${g.name}`}
+                      title={`New task in ${g.name}`}
+                      onClick={() => setSheet({ mode: "create", draft: blankDraft({ categoryId: g.cat ? g.id : null, status: tab }) })}
                     >
-                      <IconPlus size={14} /> Add task
+                      <IconPlus size={16} />
                     </button>
                   )}
+                  <button type="button" className="tv-mapbtn" onClick={() => setMapCat(g.id)}>
+                    <IconMap /> View map
+                  </button>
+                </header>
+                <div className="tv-grid">
+                  {g.list.map((t) => {
+                    const overdue = t.status !== "done" && t.due_date && daysFromToday(t.due_date) < 0;
+                    const soon = t.status !== "done" && t.due_date && daysFromToday(t.due_date) <= 1 && !overdue;
+                    const next = t.milestones?.find((m) => !m.done);
+                    return (
+                      <article
+                        key={t.id}
+                        className={`tk-card tk-tl--${t.timeline} tv-card ${fresh === t.id ? "is-fresh" : ""} ${t.status === "done" ? "is-done" : ""}`}
+                        style={{ ["--tilt" as string]: tilt(t.id) }}
+                        tabIndex={0}
+                        role="button"
+                        aria-label={`${t.title}. ${TIMELINES.find((x) => x.key === t.timeline)?.label}, ${typeLabel(t.type)}. Open`}
+                        onClick={() => setSheet({ mode: "edit", task: t })}
+                        onKeyDown={(e) => {
+                          if (e.target !== e.currentTarget) return;
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setSheet({ mode: "edit", task: t });
+                          }
+                        }}
+                      >
+                        <div className="tk-card__row">
+                          <button
+                            type="button"
+                            className={`tk-check ${t.status === "done" ? "is-on" : ""}`}
+                            aria-label={t.status === "done" ? "Mark not done" : "Mark done"}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              update(t.id, { status: t.status === "done" ? "doing" : "done" }).catch(() => {});
+                            }}
+                          >
+                            <IconCheck size={12} />
+                          </button>
+                          <h3 className="tk-card__title">{t.title}</h3>
+                        </div>
+                        {t.description && <p className="tk-card__desc">{t.description}</p>}
+                        <MiniJourney task={t} onTickNext={next ? () => toggleMilestone(t, next.id) : undefined} />
+                        <div className="tk-card__foot">
+                          <span className="tk-tag">
+                            <span className="tk-dot" />
+                            {typeLabel(t.type)}
+                          </span>
+                          {t.due_date && (
+                            <span className={`tk-due ${overdue ? "is-overdue" : soon ? "is-soon" : ""}`}>
+                              <IconCalendar size={12} />
+                              {friendlyDate(t.due_date)}
+                            </span>
+                          )}
+                          <span className="tk-grow" />
+                          {t.has_email && (
+                            <button
+                              type="button"
+                              className="tk-meta tk-meta--mail"
+                              title={t.email_from ? `Open email from ${t.email_from}` : "Open the original email"}
+                              aria-label="Open the original email"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setMailView({ kind: "task", taskId: t.id, name: t.email_name || "email.eml" });
+                              }}
+                            >
+                              <IconMail size={13} />
+                            </button>
+                          )}
+                          {space === "shared" && t.owner_name && (
+                            <span className="tk-avatar tk-avatar--sm" title={`Added by ${t.owner_name}`} style={colourOf(t.owner_id)}>
+                              {t.owner_name.slice(0, 1).toUpperCase()}
+                            </span>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
                 </div>
-              );
-            })}
-          </section>
+              </section>
+            ))}
+
+            {!sections.length && (
+              <div className="tv-empty">
+                <h2>{tab === "done" ? "Nothing finished yet" : tab === "doing" ? "Nothing in progress" : "Nothing to do"}</h2>
+                <p>
+                  {filtersOn || catFilter
+                    ? "Nothing matches these filters."
+                    : tab === "todo"
+                      ? "Add a task, or drop an Outlook email here."
+                      : tab === "doing"
+                        ? "Tasks move here when you tick their first milestone."
+                        : "Finished tasks land here."}
+                </p>
+              </div>
+            )}
+
+            {hiddenOlder > 0 && (
+              <button type="button" className="tk-btn tk-btn--secondary tv-older" onClick={() => setShowOlder(true)}>
+                Show {hiddenOlder} older finished {hiddenOlder === 1 ? "task" : "tasks"}
+              </button>
+            )}
+          </div>
         )}
       </main>
 
@@ -711,6 +825,22 @@ export function TrackerApp() {
           </div>
         </div>
       )}
+
+      {mapCat && (() => {
+        const g = mapCat === "none" ? { name: "Uncategorised", color: "#8e8e93" } : spaceCats.find((c) => c.id === mapCat);
+        if (!g) return null;
+        return (
+          <CategoryMap
+            name={g.name}
+            color={g.color}
+            tasks={inSpace.filter((t) => catOf(t) === mapCat)}
+            escapeEnabled={!sheet && !mailView}
+            onClose={() => setMapCat(null)}
+            onOpenTask={(t) => setSheet({ mode: "edit", task: t })}
+            onToggle={toggleMilestone}
+          />
+        );
+      })()}
 
       {sheet && (
         <TaskSheet
@@ -727,11 +857,13 @@ export function TrackerApp() {
                   space: sheet.task.space,
                   dueDate: sheet.task.due_date,
                   milestones: sheet.task.milestones ?? [],
+                  categoryId: sheet.task.category_id ?? null,
                 }
               : sheet.draft
           }
           email={sheet.mode === "create" ? sheet.email : null}
           canChangeSpace={sheet.mode === "create" || sheet.task.owner_id === me?.id}
+          categories={categories}
           onClose={() => setSheet(null)}
           onSave={async (draft) => {
             if (sheet.mode === "create") return create(draft, sheet.email);
@@ -739,7 +871,7 @@ export function TrackerApp() {
             const patch: Partial<TaskDraft> = {};
             (Object.keys(draft) as (keyof TaskDraft)[]).forEach((k) => {
               const current =
-                k === "dueDate" ? t.due_date : (t as unknown as Record<string, unknown>)[k];
+                k === "dueDate" ? t.due_date : k === "categoryId" ? t.category_id ?? null : (t as unknown as Record<string, unknown>)[k];
               const changed =
                 k === "milestones" ? JSON.stringify(draft[k]) !== JSON.stringify(current ?? []) : draft[k] !== current;
               if (changed) (patch as Record<string, unknown>)[k] = draft[k];

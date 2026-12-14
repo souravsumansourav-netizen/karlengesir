@@ -11,8 +11,11 @@ import {
   type TaskStatus,
   type TaskTimeline,
   type TaskType,
+  type TrackerCategory,
   type TrackerTask,
+  statusFromMilestones,
 } from "@/lib/tracker/types";
+import { JourneyTree } from "./JourneyTree";
 import { addDays, friendlyDate, nextMonday, thisFriday, today } from "@/lib/tracker/dates";
 import { EmailViewer } from "./EmailViewer";
 import { IconCalendar, IconCheck, IconClose, IconLock, IconMail, IconPencil, IconPeople, IconTrash } from "./icons";
@@ -26,6 +29,7 @@ export interface TaskDraft {
   space: TaskSpace;
   dueDate: string | null;
   milestones: Milestone[];
+  categoryId: string | null;
 }
 
 export interface EmailSource {
@@ -40,13 +44,21 @@ interface Props {
   initial: TaskDraft;
   email?: EmailSource | null;
   canChangeSpace: boolean;
+  categories: TrackerCategory[];
   onSave: (draft: TaskDraft) => Promise<void>;
   onDelete?: () => Promise<void>;
   onClose: () => void;
 }
 
-export function TaskSheet({ task, initial, email, canChangeSpace, onSave, onDelete, onClose }: Props) {
+export function TaskSheet({ task, initial, email, canChangeSpace, categories, onSave, onDelete, onClose }: Props) {
   const [d, setD] = useState<TaskDraft>(initial);
+  const [statusTouched, setStatusTouched] = useState(false);
+  const spaceCats = categories.filter((c) => c.space === "both" || c.space === d.space);
+  // Moving to the other space drops a category that only exists in the first one.
+  useEffect(() => {
+    if (d.categoryId && categories.length && !spaceCats.some((c) => c.id === d.categoryId)) setD((p) => ({ ...p, categoryId: null }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [d.space]);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -100,7 +112,12 @@ export function TaskSheet({ task, initial, email, canChangeSpace, onSave, onDele
       const milestones = msOn
         ? rows.map((m) => ({ ...m, title: m.title.trim() })).filter((m) => m.title)
         : [];
-      await onSave({ ...d, title: d.title.trim(), description: d.description.trim(), milestones });
+      // Ticking milestones here moves the task along too, unless the status was set by hand.
+      const ticksChanged =
+        milestones.filter((m) => m.done).length !== initial.milestones.filter((m) => m.done).length ||
+        milestones.length !== initial.milestones.length;
+      const status = task && ticksChanged && !statusTouched ? statusFromMilestones(milestones, d.status) : d.status;
+      await onSave({ ...d, status, title: d.title.trim(), description: d.description.trim(), milestones });
       close();
     } catch {
       setSaving(false);
@@ -197,6 +214,36 @@ export function TaskSheet({ task, initial, email, canChangeSpace, onSave, onDele
         {email && !task && (
           <p className="tk-title-hint">Title taken from the email subject — edit it to anything you like.</p>
         )}
+
+        {/* 0 · Category */}
+        <div className="tk-field">
+          <span className="tk-label">Category</span>
+          <div className="tk-chips" role="radiogroup" aria-label="Category">
+            {spaceCats.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                role="radio"
+                aria-checked={d.categoryId === c.id}
+                className={`tk-chip tv-chipcat ${d.categoryId === c.id ? "is-active" : ""}`}
+                style={{ ["--cat" as string]: c.color }}
+                onClick={() => set("categoryId", c.id)}
+              >
+                <span className="tv-cat__dot" />
+                {c.name}
+              </button>
+            ))}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!d.categoryId}
+              className={`tk-chip ${!d.categoryId ? "is-active" : ""}`}
+              onClick={() => set("categoryId", null)}
+            >
+              None
+            </button>
+          </div>
+        </div>
 
         {/* 1 · Timeline (sets the colour) */}
         <div className="tk-field">
@@ -319,6 +366,28 @@ export function TaskSheet({ task, initial, email, canChangeSpace, onSave, onDele
               <span className="tk-switch__knob" />
             </button>
           </div>
+          {msOn && rows.some((m) => m.title.trim()) && (
+            <div className="tv-journey__map tk-sheet__journey">
+              <JourneyTree
+                tasks={[
+                  {
+                    id: task?.id ?? "new",
+                    title: d.title.trim() || "This task",
+                    timeline: d.timeline,
+                    status: d.status,
+                    milestones: rows.filter((m) => m.title.trim()),
+                  },
+                ]}
+                onToggleStep={(_, id) => {
+                  const i = rows.findIndex((m) => m.id === id);
+                  if (i >= 0) setRow(i, { done: !rows[i].done, done_on: !rows[i].done ? new Date().toISOString().slice(0, 10) : null });
+                }}
+                onAddStep={rows.length < MAX_MILESTONES ? addRow : undefined}
+                playKey={task?.id ?? "new"}
+                compact
+              />
+            </div>
+          )}
           {msOn && (
             <div className="tk-ms">
               {rows.map((m, i) => (
@@ -328,7 +397,7 @@ export function TaskSheet({ task, initial, email, canChangeSpace, onSave, onDele
                     className={`tk-ms__check ${m.done ? "is-on" : ""}`}
                     aria-label={m.done ? `Mark milestone ${i + 1} not achieved` : `Mark milestone ${i + 1} achieved`}
                     aria-pressed={m.done}
-                    onClick={() => setRow(i, { done: !m.done })}
+                    onClick={() => setRow(i, { done: !m.done, done_on: !m.done ? new Date().toISOString().slice(0, 10) : null })}
                   >
                     <IconCheck size={10} />
                   </button>
@@ -401,7 +470,10 @@ export function TaskSheet({ task, initial, email, canChangeSpace, onSave, onDele
                   role="radio"
                   aria-checked={d.status === s.key}
                   className={d.status === s.key ? "is-active" : ""}
-                  onClick={() => set("status", s.key)}
+                  onClick={() => {
+                    set("status", s.key);
+                    setStatusTouched(true);
+                  }}
                 >
                   {s.key === "done" && <IconCheck size={13} />}
                   {s.label}

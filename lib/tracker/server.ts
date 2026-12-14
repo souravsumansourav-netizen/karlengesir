@@ -1,19 +1,21 @@
 import { NextResponse } from "next/server";
 import { hasFullAccess, requireUser } from "@/lib/auth/server";
 import { driveDb } from "@/lib/drive/server";
-import { MAX_MILESTONES, type Milestone, type TrackerTask } from "./types";
+import { MAX_MILESTONES, type Milestone, type TaskSpace, type TrackerCategory, type TrackerTask } from "./types";
 
 /** Columns sent to the browser (never the storage key itself). */
 export const TASK_COLUMNS =
-  "id, owner_id, space, title, description, type, timeline, status, due_date, milestones, email_key, email_name, email_from, email_date, created_at, updated_at, completed_at";
+  "id, owner_id, space, title, description, type, timeline, status, due_date, milestones, category_id, email_key, email_name, email_from, email_date, created_at, updated_at, completed_at";
 
 type Row = Omit<TrackerTask, "has_email" | "owner_name"> & { email_key: string | null };
+export type TaskRow = Row;
 
 export function publicTask(row: Row, names?: Map<string, string>): TrackerTask {
   const { email_key, ...rest } = row;
   return {
     ...rest,
     milestones: Array.isArray(rest.milestones) ? rest.milestones : [],
+    category_id: rest.category_id ?? null,
     has_email: !!email_key,
     owner_name: names?.get(row.owner_id),
   };
@@ -74,7 +76,66 @@ export function cleanMilestones(v: unknown): Milestone[] | undefined {
     if (!title) continue;
     const rawId = (m as Milestone).id;
     const id = typeof rawId === "string" && /^[\w-]{1,40}$/.test(rawId) ? rawId : crypto.randomUUID();
-    out.push({ id, title, done: (m as Milestone).done === true });
+    const done = (m as Milestone).done === true;
+    const on = (m as Milestone).done_on;
+    // Keep the day it was ticked; stamp today (IST) when newly ticked.
+    const done_on = !done ? null : typeof on === "string" && /^\d{4}-\d{2}-\d{2}$/.test(on) ? on : todayIST();
+    out.push({ id, title, done, done_on });
   }
   return out.length > MAX_MILESTONES ? undefined : out;
+}
+
+const todayIST = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+
+/* ── Categories ── */
+
+export const CATEGORY_COLUMNS = "id, space, owner_id, name, color, position";
+type CategoryRow = { id: string; space: "both" | TaskSpace; owner_id: string | null; name: string; color: string; position: number };
+
+export function publicCategory(row: CategoryRow, userId: string): TrackerCategory {
+  return {
+    id: row.id,
+    space: row.space,
+    name: row.name,
+    color: row.color,
+    position: row.position,
+    // Built-ins can't be changed; shared ones by anyone with full access; private ones by their creator.
+    editable: row.space === "shared" || (row.space === "private" && row.owner_id === userId),
+  };
+}
+
+/** Categories the caller can see: built-ins, shared ones and their own private ones. */
+export async function visibleCategories(userId: string): Promise<CategoryRow[]> {
+  const { data, error } = await driveDb()
+    .from("tracker_categories")
+    .select(CATEGORY_COLUMNS)
+    .or(`space.in.(both,shared),owner_id.eq.${userId}`)
+    .order("position")
+    .order("created_at");
+  if (error) throw new Error(error.message);
+  return (data || []) as CategoryRow[];
+}
+
+export async function getCategory(id: string): Promise<CategoryRow | null> {
+  const { data, error } = await driveDb().from("tracker_categories").select(CATEGORY_COLUMNS).eq("id", id).maybeSingle();
+  if (error) throw new Error(error.message);
+  return (data as CategoryRow) || null;
+}
+
+/** May a task in this space use this category? (Shared tasks can't use someone's private category.) */
+export function categoryFits(cat: CategoryRow, space: TaskSpace, userId: string): boolean {
+  if (cat.space === "both") return true;
+  if (cat.space === "shared") return space === "shared";
+  return space === "private" && cat.owner_id === userId;
+}
+
+export const cleanColour = (v: unknown) => (typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v) ? v.toLowerCase() : null);
+
+/** Checks a category id from the browser. null = uncategorised; undefined = not allowed. */
+export async function resolveCategory(v: unknown, space: TaskSpace, userId: string): Promise<string | null | undefined> {
+  if (v === null || v === "" || v === undefined) return null;
+  if (typeof v !== "string" || !/^[0-9a-f-]{36}$/i.test(v)) return undefined;
+  const cat = await getCategory(v);
+  return cat && categoryFits(cat, space, userId) ? cat.id : undefined;
 }

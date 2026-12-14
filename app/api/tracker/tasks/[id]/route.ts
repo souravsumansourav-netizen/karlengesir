@@ -9,15 +9,18 @@ import {
   displayNames,
   getVisibleTask,
   publicTask,
+  getCategory,
+  categoryFits,
   requireTrackerUser,
+  resolveCategory,
 } from "@/lib/tracker/server";
-import { isSpace, isStatus, isTimeline, isType } from "@/lib/tracker/types";
+import { MAX_MILESTONES, isSpace, isStatus, isTimeline, isType } from "@/lib/tracker/types";
 
 export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** PATCH /api/tracker/tasks/:id — any of title, description, type, timeline, status, dueDate, milestones, space. */
+/** PATCH /api/tracker/tasks/:id — any of title, description, type, timeline, status, dueDate, milestones, categoryId, space. */
 export async function PATCH(request: NextRequest, ctx: Ctx) {
   const auth = await requireTrackerUser();
   if (auth instanceof NextResponse) return auth;
@@ -55,7 +58,7 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
     }
     if ("milestones" in body) {
       const m = cleanMilestones(body.milestones);
-      if (m === undefined) return NextResponse.json({ error: "Up to 5 milestones per task." }, { status: 400 });
+      if (m === undefined) return NextResponse.json({ error: `Up to ${MAX_MILESTONES} milestones per task.` }, { status: 400 });
       patch.milestones = m;
     }
     if ("space" in body) {
@@ -65,6 +68,16 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
         return NextResponse.json({ error: "Only the person who created this task can change its space." }, { status: 403 });
       }
       patch.space = body.space;
+    }
+    const space = (patch.space as "shared" | "private" | undefined) ?? task.space;
+    if ("categoryId" in body) {
+      const c = await resolveCategory(body.categoryId, space, auth.userId);
+      if (c === undefined) return NextResponse.json({ error: "That category isn't available in this space." }, { status: 400 });
+      patch.category_id = c;
+    } else if (patch.space && task.category_id) {
+      // Moved to the other space: drop a category that doesn't belong there.
+      const cat = await getCategory(task.category_id);
+      if (!cat || !categoryFits(cat, space, auth.userId)) patch.category_id = null;
     }
     if (!Object.keys(patch).length) return NextResponse.json({ error: "Nothing to update." }, { status: 400 });
 
