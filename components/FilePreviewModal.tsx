@@ -46,7 +46,6 @@ export function FilePreviewModal({ file, onClose }: FilePreviewModalProps) {
             <a
               href={downloadUrl}
               className="btn btn--primary btn--sm"
-              download={file.file_name}
             >
               ↓ Download
             </a>

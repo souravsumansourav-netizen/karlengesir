@@ -205,7 +205,6 @@ export function FileCard({ file, isAdmin, onDeleted, view }: FileCardProps) {
             href={downloadUrl}
             className="btn btn--primary btn--sm"
             onClick={handleDownloadClick}
-            download={file.file_name}
           >
             ↓ Download
           </a>

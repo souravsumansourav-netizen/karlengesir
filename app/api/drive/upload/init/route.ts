@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { cleanAbandonedUploadsSoon } from "@/lib/storage/housekeeping";
 import { v4 as uuidv4 } from "uuid";
 import { requireUser } from "@/lib/auth/server";
 import { cleanName, driveDb } from "@/lib/drive/server";
@@ -33,6 +34,7 @@ export async function POST(request: NextRequest) {
     const owner = await resolveUploadOwner(db, parentId, session.user.id);
     if (owner instanceof NextResponse) return owner;
 
+    cleanAbandonedUploadsSoon();
     const quota = await getStorageQuotaInfo();
     const fits = validateUploadFitsQuota(quota.totalBytes, size);
     if (!fits.allowed) return NextResponse.json({ error: fits.message }, { status: 400 });

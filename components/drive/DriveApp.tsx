@@ -246,13 +246,24 @@ export function DriveApp({ view, folderId, query = "" }: { view: DriveView; fold
     [router, sorted, view]
   );
 
+  // Plain navigation: the server's attachment header saves the file without leaving the page,
+  // and if today's storage limit is reached the user sees why instead of a failed download.
   const download = (item: DriveItem) => {
-    const a = document.createElement("a");
-    a.href = `/api/drive/download/${item.id}`;
-    a.download = item.name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    window.location.assign(`/api/drive/download/${item.id}`);
+  };
+  // Several at once: navigation would cancel all but the last, so use download links.
+  const downloadMany = (items: DriveItem[]) => {
+    if (items.length === 1) return download(items[0]);
+    items.forEach((item, i) =>
+      window.setTimeout(() => {
+        const a = document.createElement("a");
+        a.href = `/api/drive/download/${item.id}`;
+        a.download = item.name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }, i * 250)
+    );
   };
 
   const patch = async (item: DriveItem, body: Record<string, unknown>) =>
@@ -597,7 +608,7 @@ export function DriveApp({ view, folderId, query = "" }: { view: DriveView; fold
       return acts;
     }
     if (one) acts.push({ key: "open", label: one.type === "folder" ? "Open" : "Preview", icon: one.type === "folder" ? <IconChevronRight size={18} /> : <IconSearch size={18} />, run: () => open(one) });
-    if (filesOnly.length) acts.push({ key: "dl", label: filesOnly.length > 1 ? `Download ${filesOnly.length} files` : "Download", icon: <IconDownload size={18} />, run: () => filesOnly.forEach(download) });
+    if (filesOnly.length) acts.push({ key: "dl", label: filesOnly.length > 1 ? `Download ${filesOnly.length} files` : "Download", icon: <IconDownload size={18} />, run: () => downloadMany(filesOnly) });
     if (one && one.role !== "viewer") acts.push({ key: "rename", label: "Rename", icon: <IconRename size={18} />, run: () => setDialog({ kind: "rename", item: one }) });
     if (one && allOwner) {
       acts.push({ key: "share", label: "Share", icon: <IconShare size={18} />, run: () => setDialog({ kind: "share", item: one }), divider: true });

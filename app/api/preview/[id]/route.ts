@@ -1,64 +1,32 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getStorageProvider } from "@/lib/storage";
-import { formatContentDisposition } from "@/lib/utils";
+import { serveError, serveStoredFile } from "@/lib/storage/serve";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(
-  _request: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
+/** GET /api/preview/:id — the file shown inline (thumbnails and the preview modal). */
+export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await context.params;
+    if (!id) return NextResponse.json({ error: "Missing file id" }, { status: 400 });
 
-    if (!id) {
-      return NextResponse.json({ error: "Missing file id" }, { status: 400 });
-    }
-
-    const supabase = createAdminClient();
-    const { data: file, error: fetchErr } = await supabase
+    const { data: file, error } = await createAdminClient()
       .from("files")
-      .select("*")
+      .select("file_name, mime_type, size_bytes, storage_key, storage_path")
       .eq("id", id)
       .single();
+    if (error || !file) return NextResponse.json({ error: "File not found" }, { status: 404 });
 
-    if (fetchErr || !file) {
-      return NextResponse.json({ error: "File not found" }, { status: 404 });
-    }
-
-    const storageKey = file.storage_key || file.storage_path || "";
-    const storageProvider = file.storage_provider || "b2";
-
-    // 2. Stream preview file directly through server with inline Content-Disposition
-    // This avoids redirecting clients to Backblaze B2, preventing ISP/DNS/adblock blocks
-    const provider = getStorageProvider(storageProvider);
-
-    if (provider.getObjectStream) {
-      const { stream, contentType, contentLength } = await provider.getObjectStream({ key: storageKey });
-      if (stream) {
-        return new Response(stream, {
-          headers: {
-            "Content-Type": file.mime_type || contentType || "application/octet-stream",
-            "Content-Disposition": formatContentDisposition("inline", file.file_name),
-            ...(contentLength ? { "Content-Length": String(contentLength) } : {}),
-            "Cache-Control": "private, max-age=600",
-          },
-        });
-      }
-    }
-
-    // Fallback to standard provider download url
-    const fallbackUrl = await provider.getDownloadUrl({
-      key: storageKey,
-      originalFilename: file.file_name,
-      expiresInSeconds: 600,
+    return await serveStoredFile(request, {
+      key: file.storage_key || file.storage_path || "",
+      filename: file.file_name,
+      mime: file.mime_type,
+      size: file.size_bytes,
+      disposition: "inline",
+      kind: "preview",
+      cache: "immutable", // a file's stored object never changes
     });
-
-    return NextResponse.redirect(fallbackUrl, { status: 302 });
-  } catch (error: unknown) {
-    console.error("Error in /api/preview/[id]:", error);
-    const message = error instanceof Error ? error.message : "Preview generation failed";
-    return NextResponse.json({ error: message }, { status: 500 });
+  } catch (err) {
+    return serveError("GET /api/preview/[id]", err, "Preview failed");
   }
 }

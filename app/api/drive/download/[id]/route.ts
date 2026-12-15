@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/server";
 import { driveDb, getAncestors, getItem, linkRootDepth, resolveAccess } from "@/lib/drive/server";
-import { getStorageProvider } from "@/lib/storage";
-import { formatContentDisposition } from "@/lib/utils";
+import { serveStoredFile } from "@/lib/storage/serve";
 
 export const dynamic = "force-dynamic";
 
@@ -33,24 +32,15 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ id: str
       return NextResponse.json({ error: "File not found" }, { status: 404 });
     }
 
-    const provider = getStorageProvider();
-    if (provider.getObjectStream) {
-      const { stream, contentType, contentLength } = await provider.getObjectStream({ key: item.storage_key });
-      if (stream) {
-        return new Response(stream, {
-          headers: {
-            "Content-Type": item.mime_type || contentType || "application/octet-stream",
-            "Content-Disposition": formatContentDisposition(inline ? "inline" : "attachment", item.name),
-            ...(contentLength ? { "Content-Length": String(contentLength) } : {}),
-            "Cache-Control": "private, max-age=600",
-            "X-Content-Type-Options": "nosniff",
-          },
-        });
-      }
-    }
-
-    const url = await provider.getDownloadUrl({ key: item.storage_key, originalFilename: item.name, expiresInSeconds: 300 });
-    return NextResponse.redirect(url, { status: 302 });
+    return await serveStoredFile(request, {
+      key: item.storage_key,
+      filename: item.name,
+      mime: item.mime_type,
+      size: (item as { size_bytes?: number | null }).size_bytes,
+      disposition: inline ? "inline" : "attachment",
+      kind: inline ? "preview" : "download",
+      cache: "immutable", // an item's stored object never changes
+    });
   } catch (err) {
     console.error("GET /api/drive/download/[id]:", err);
     return NextResponse.json({ error: "Download failed" }, { status: 500 });

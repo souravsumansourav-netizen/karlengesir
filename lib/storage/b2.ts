@@ -278,9 +278,36 @@ export class B2Provider implements StorageProvider {
     };
   }
 
+  /**
+   * Delete an object for good. B2 keeps every version of a file: a plain DeleteObject only
+   * hides it, and the hidden copy still counts toward the 10 GB of free storage. So we list
+   * the key's versions (and hide markers) and delete each one by version id.
+   */
   async deleteObject(key: string): Promise<void> {
-    const res = await this.send(this.objectUrl(key), { method: "DELETE" });
-    if (!res.ok && res.status !== 404) throw await s3Error(res, "DeleteObject");
+    let versions: string[] = [];
+    try {
+      const res = await this.send(`${this.base}?${new URLSearchParams({ versions: "", prefix: key, "max-keys": "100" })}`, {
+        method: "GET",
+      });
+      if (!res.ok) throw await s3Error(res, "ListObjectVersions");
+      const xml = await res.text();
+      versions = [...xmlValues(xml, "Version"), ...xmlValues(xml, "DeleteMarker")]
+        .filter((block) => xmlValues(block, "Key")[0] === key)
+        .map((block) => xmlValues(block, "VersionId")[0])
+        .filter(Boolean);
+    } catch (err) {
+      console.warn("B2 version listing failed, falling back to a plain delete:", err);
+    }
+
+    if (!versions.length) {
+      const res = await this.send(this.objectUrl(key), { method: "DELETE" });
+      if (!res.ok && res.status !== 404) throw await s3Error(res, "DeleteObject");
+      return;
+    }
+    for (const versionId of versions) {
+      const res = await this.send(this.objectUrl(key, { versionId }), { method: "DELETE" });
+      if (!res.ok && res.status !== 404) throw await s3Error(res, "DeleteObject");
+    }
   }
 
   async listStaleMultipartUploads(olderThanHours = 24): Promise<StaleMultipartUpload[]> {

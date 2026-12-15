@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { cleanAbandonedUploadsSoon } from "@/lib/storage/housekeeping";
 import { v4 as uuidv4 } from "uuid";
 import { getStorageProvider } from "@/lib/storage";
 import { checkRateLimit } from "@/lib/rateLimit";
@@ -71,6 +72,7 @@ export async function POST(request: NextRequest) {
     }
 
     // 3. Validate free-tier storage quota (e.g. 9.5 GB total cap)
+    cleanAbandonedUploadsSoon();
     const quotaInfo = await getStorageQuotaInfo();
     const quotaCheck = validateUploadFitsQuota(quotaInfo.totalBytes, numBytes);
     if (!quotaCheck.allowed) {

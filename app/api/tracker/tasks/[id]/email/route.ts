@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { v4 as uuidv4 } from "uuid";
 import { driveDb } from "@/lib/drive/server";
 import { getStorageProvider } from "@/lib/storage";
-import { formatContentDisposition } from "@/lib/utils";
+import { serveError, serveStoredFile } from "@/lib/storage/serve";
 import {
   TASK_COLUMNS,
   displayNames,
@@ -61,7 +61,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
 }
 
 /** GET /api/tracker/tasks/:id/email — download the original email (opens in Outlook / Mail). */
-export async function GET(_request: NextRequest, ctx: Ctx) {
+export async function GET(request: NextRequest, ctx: Ctx) {
   const auth = await requireTrackerUser();
   if (auth instanceof NextResponse) return auth;
   const { id } = await ctx.params;
@@ -69,22 +69,15 @@ export async function GET(_request: NextRequest, ctx: Ctx) {
   try {
     const task = await getVisibleTask(id, auth.userId);
     if (!task?.email_key) return NextResponse.json({ error: "No email attached" }, { status: 404 });
-
-    const storage = getStorageProvider();
-    if (!storage.getObjectStream) throw new Error("Storage provider can't stream files");
-    const { stream, contentLength } = await storage.getObjectStream({ key: task.email_key });
-    if (!stream) throw new Error("Email not found in storage");
-    return new Response(stream, {
-      headers: {
-        "Content-Type": "message/rfc822",
-        "Content-Disposition": formatContentDisposition("attachment", task.email_name || "email.eml"),
-        ...(contentLength ? { "Content-Length": String(contentLength) } : {}),
-        "Cache-Control": "private, no-store",
-        "X-Content-Type-Options": "nosniff",
-      },
+    return await serveStoredFile(request, {
+      key: task.email_key,
+      filename: task.email_name || "email.eml",
+      mime: "message/rfc822",
+      disposition: "attachment",
+      kind: "download",
+      cache: "revalidate", // re-attaching an email changes what this URL points at
     });
   } catch (err) {
-    console.error("GET /api/tracker/tasks/[id]/email:", err);
-    return NextResponse.json({ error: "Could not open the email" }, { status: 500 });
+    return serveError("GET /api/tracker/tasks/[id]/email", err, "Could not open the email");
   }
 }

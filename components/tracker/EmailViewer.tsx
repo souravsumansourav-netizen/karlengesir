@@ -30,8 +30,11 @@ export function EmailViewer({ source, onClose }: { source: EmailRef; onClose: ()
         let blob: Blob;
         if (source.kind === "file") blob = source.file;
         else {
-          const res = await fetch(`/api/tracker/tasks/${source.taskId}/email`, { cache: "no-store" });
-          if (!res.ok) throw new Error(res.status === 404 ? "This email is no longer attached." : "Couldn't load the email.");
+          const res = await fetch(`/api/tracker/tasks/${source.taskId}/email`);
+          if (!res.ok) {
+            const msg = res.status === 503 ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
+            throw new Error(msg || (res.status === 404 ? "This email is no longer attached." : "Couldn't load the email."));
+          }
           blob = await res.blob();
         }
         const m = await readFullEmail(blob);

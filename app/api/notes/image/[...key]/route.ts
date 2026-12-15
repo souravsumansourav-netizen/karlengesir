@@ -1,57 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getStorageProvider } from "@/lib/storage";
+import { serveError, serveStoredFile } from "@/lib/storage/serve";
 
 export const dynamic = "force-dynamic";
 
-const IMAGE_CACHE_HEADER = "public, max-age=31536000, immutable";
-
-/**
- * GET /api/notes/image/[...key]
- * Streams note images from object storage with aggressive immutable caching.
- */
-export async function GET(
-  _request: NextRequest,
-  context: { params: Promise<{ key: string[] }> }
-) {
+/** GET /api/notes/image/[...key] — images inside notes (keys are unique, so cached for a year). */
+export async function GET(request: NextRequest, context: { params: Promise<{ key: string[] }> }) {
   try {
-    const { key: keySegments } = await context.params;
-    const key = Array.isArray(keySegments) ? keySegments.join("/") : "";
-
+    const { key: parts } = await context.params;
+    const key = Array.isArray(parts) ? parts.join("/") : "";
     if (!key || !key.startsWith("notes-images/") || key.includes("..")) {
       return NextResponse.json({ error: "Invalid image key" }, { status: 400 });
     }
-
-    const provider = getStorageProvider();
-
-    if (provider.getObjectStream) {
-      const { stream, contentType, contentLength } =
-        await provider.getObjectStream({ key });
-
-      if (stream) {
-        return new Response(stream, {
-          headers: {
-            "Content-Type": contentType || "image/jpeg",
-            "Cache-Control": IMAGE_CACHE_HEADER,
-            ...(contentLength
-              ? { "Content-Length": String(contentLength) }
-              : {}),
-          },
-        });
-      }
-    }
-
-    const fallbackUrl = await provider.getDownloadUrl({
+    return await serveStoredFile(request, {
       key,
-      originalFilename: key.split("/").pop() || "image.jpg",
-      expiresInSeconds: 3600,
+      filename: key.split("/").pop() || "image.jpg",
+      disposition: "inline",
+      kind: "preview",
+      cache: "immutable",
+      publicCache: true,
     });
-
-    return NextResponse.redirect(fallbackUrl, { status: 302 });
-  } catch (error: unknown) {
-    console.error("Error in GET /api/notes/image/[...key]:", error);
-    const message =
-      error instanceof Error ? error.message : "Failed to load note image";
-    return NextResponse.json({ error: message }, { status: 500 });
+  } catch (err) {
+    return serveError("GET /api/notes/image/[...key]", err, "Failed to load note image");
   }
 }
-
