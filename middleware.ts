@@ -27,6 +27,8 @@ const PUBLIC_PREFIXES = [
   "/signup",
   "/auth/",
   "/s/",
+  "/p/", // shared docs (link code checked by the API)
+  "/api/docs/share/",
   "/api/auth/",
   "/api/drive/public/",
   "/api/drive/download/", // checks link token or session itself

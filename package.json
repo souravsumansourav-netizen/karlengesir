@@ -13,6 +13,9 @@
     "set-cors": "node scripts/configure-cors.mjs"
   },
   "dependencies": {
+    "@blocknote/ariakit": "^0.58.0",
+    "@blocknote/core": "^0.58.0",
+    "@blocknote/react": "^0.58.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.118.0",
     "aws4fetch": "^1.0.20",

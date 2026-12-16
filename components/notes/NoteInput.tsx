@@ -30,8 +30,8 @@ interface NoteInputProps {
   onSave: (content: string) => Promise<boolean>;
   disabled?: boolean;
   seed?: NoteSeed | null;
-  /** Extra buttons at the start of the footer. */
-  footerStart?: React.ReactNode;
+  /** Extra buttons at the start of the footer; gets the note as it would be saved (text + images). */
+  footerStart?: (getContent: () => string) => React.ReactNode;
 }
 
 /** Pull everything useful out of a paste while the clipboard is still readable. */
@@ -239,6 +239,13 @@ export function NoteInput({ onSave, disabled = false, seed = null, footerStart }
     }
   };
 
+  /** Final note content: text plus markdown image tags. */
+  const buildContent = () => {
+    if (!images.length) return content;
+    const imagesMarkdown = images.map((img) => `![${img.name || "Image"}](${img.dataUrl})`).join("\n\n");
+    return content.trim() ? `${content.trimEnd()}\n\n${imagesMarkdown}` : imagesMarkdown;
+  };
+
   const handleSubmit = async () => {
     // Disabled when both text is empty and no images attached
     const trimmedText = content.trim();
@@ -246,17 +253,7 @@ export function NoteInput({ onSave, disabled = false, seed = null, footerStart }
       return;
     }
 
-    // Build final note content (text + markdown image tags)
-    let finalContent = content;
-    if (images.length > 0) {
-      const imagesMarkdown = images
-        .map((img) => `![${img.name || "Image"}](${img.dataUrl})`)
-        .join("\n\n");
-
-      finalContent = trimmedText
-        ? `${content.trimEnd()}\n\n${imagesMarkdown}`
-        : imagesMarkdown;
-    }
+    const finalContent = buildContent();
 
     setIsSaving(true);
     const success = await onSave(finalContent);
@@ -339,7 +336,7 @@ export function NoteInput({ onSave, disabled = false, seed = null, footerStart }
         </div>
 
         <div className={styles.inputActions}>
-          {footerStart}
+          {footerStart?.(buildContent)}
           <input
             ref={fileInputRef}
             type="file"

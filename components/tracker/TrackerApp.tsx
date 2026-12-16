@@ -595,6 +595,7 @@ export function TrackerApp() {
               <div className="tk-menu" role="menu">
                 <Link href="/" role="menuitem">📁 Files</Link>
                 <Link href="/board" role="menuitem">🗒️ Notes Board</Link>
+                <Link href="/docs" role="menuitem">📄 Docs</Link>
                 <Link href="/drive" role="menuitem">☁️ Drive</Link>
                 <Link href="/admin" role="menuitem">⚙️ Admin</Link>
               </div>

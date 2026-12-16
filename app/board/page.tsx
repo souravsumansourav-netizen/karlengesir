@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNotes } from "@/lib/notes/useNotes";
 import type { Note } from "@/lib/notes/types";
@@ -34,6 +35,12 @@ const IconPencil = ({ size = 18 }: { size?: number }) => (
     <path d="M13.5 6.5l4 4" />
   </svg>
 );
+const DocIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+    <path d="M14 3v5h5M9 13h6M9 17h4" />
+  </svg>
+);
 const Chevron = ({ dir }: { dir: "left" | "right" }) => (
   <svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true">
     <path d={dir === "left" ? "M8.5 1L2 6l6.5 5z" : "M1.5 1L8 6l-6.5 5z"} fill="currentColor" />
@@ -47,6 +54,21 @@ export default function NotesBoardPage() {
   const [seed, setSeed] = useState<NoteSeed | null>(null);
   const [closing, setClosing] = useState(false);
   const quickRef = useRef<HTMLInputElement>(null);
+  const router = useRouter();
+  const [makingDoc, setMakingDoc] = useState(false);
+  /** Turn a note (or the draft being written) into a doc and open it. */
+  const makeDoc = async (content: string, noteId?: string) => {
+    if (!content.trim()) return toast.error("Write something first.");
+    setMakingDoc(true);
+    try {
+      const { makeDocFromNote } = await import("@/lib/docs/fromNote");
+      const id = await makeDocFromNote(content, noteId);
+      router.push(`/docs/${id}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not make the doc");
+      setMakingDoc(false);
+    }
+  };
   /** Open the new-note sheet, optionally starting with typed / pasted content. */
   const startNote = (from: NoteSeed | null = null) => {
     setSeed(from);
@@ -303,21 +325,18 @@ export default function NotesBoardPage() {
               <NoteInput
                 onSave={saveNew}
                 seed={seed}
-                footerStart={
+                footerStart={(getContent) => (
                   <button
                     type="button"
                     className={styles.docBtn}
-                    onClick={() => toast("Opening notes in Google Docs is coming next.", { icon: "📄" })}
-                    title="Open this note as a Google Doc you can share"
+                    disabled={makingDoc}
+                    onClick={() => makeDoc(getContent())}
+                    title="Turn this note into a doc page you can format and share"
                   >
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                      <path d="M6 2.5h8.5L19.5 7.5V20a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 20V4A1.5 1.5 0 0 1 6 2.5z" fill="#4285f4" />
-                      <path d="M14.5 2.5v5h5z" fill="#a1c2fa" />
-                      <path d="M8 11.5h8M8 14.5h8M8 17.5h5" stroke="#fff" strokeWidth="1.5" strokeLinecap="round" />
-                    </svg>
-                    Open as Word doc
+                    <DocIcon />
+                    {makingDoc ? "Making doc…" : "Make as doc"}
                   </button>
-                }
+                )}
               />
             </div>
           </aside>
@@ -325,7 +344,14 @@ export default function NotesBoardPage() {
       )}
 
       {/* Full View / Edit Modal */}
-      <NoteModal note={activeNote} onClose={() => setActiveNote(null)} onUpdate={handleUpdate} onDelete={handleDelete} />
+      <NoteModal
+        note={activeNote}
+        onClose={() => setActiveNote(null)}
+        onUpdate={handleUpdate}
+        onDelete={handleDelete}
+        onMakeDoc={(n) => makeDoc(n.content, n.id)}
+        makingDoc={makingDoc}
+      />
     </div>
   );
 }

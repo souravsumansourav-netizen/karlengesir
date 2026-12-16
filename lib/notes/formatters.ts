@@ -130,14 +130,14 @@ function dataUrlToBlob(dataUrl: string): Blob {
  * Optimizes an image file on the client and uploads it to object storage
  * via `/api/notes/upload-image`, returning the cacheable image URL.
  */
-export async function uploadNoteImage(file: File): Promise<string> {
+export async function uploadNoteImage(file: File, endpoint = "/api/notes/upload-image"): Promise<string> {
   const optimizedDataUrl = await optimizeImage(file);
   const blob = dataUrlToBlob(optimizedDataUrl);
 
   const formData = new FormData();
   formData.append("file", blob, file.name || "note-image.jpg");
 
-  const res = await fetch("/api/notes/upload-image", {
+  const res = await fetch(endpoint, {
     method: "POST",
     body: formData,
   });

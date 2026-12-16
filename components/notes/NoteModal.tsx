@@ -27,6 +27,9 @@ interface NoteModalProps {
   onClose: () => void;
   onUpdate: (id: string, content: string) => Promise<boolean>;
   onDelete: (id: string) => void;
+  /** Turn this note into a doc page. */
+  onMakeDoc?: (note: Note) => void;
+  makingDoc?: boolean;
 }
 
 export function NoteModal({
@@ -34,6 +37,8 @@ export function NoteModal({
   onClose,
   onUpdate,
   onDelete,
+  onMakeDoc,
+  makingDoc = false,
 }: NoteModalProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [editedContent, setEditedContent] = useState("");
@@ -415,6 +420,17 @@ export function NoteModal({
                   >
                     ✏️ Edit
                   </button>
+                  {onMakeDoc && (
+                    <button
+                      type="button"
+                      className={styles.actionBtn}
+                      onClick={() => onMakeDoc(note)}
+                      disabled={makingDoc}
+                      title="Turn this note into a doc page you can format and share"
+                    >
+                      📄 {makingDoc ? "Making doc…" : "Make as doc"}
+                    </button>
+                  )}
 
                   {confirmDelete ? (
                     <div className={styles.confirmDeleteWrap}>
