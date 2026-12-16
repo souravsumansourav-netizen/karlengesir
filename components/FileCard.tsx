@@ -4,6 +4,7 @@ import { useState } from "react";
 import { formatBytes, getFileCategory } from "@/lib/utils";
 import { FileIcon } from "./FileIcon";
 import { FilePreviewModal } from "./FilePreviewModal";
+import { OpenInSheetsButton } from "./OpenInSheetsButton";
 import type { FileRow, SubjectRow } from "@/lib/database.types";
 import { createClient } from "@/lib/supabase/client";
 import toast from "react-hot-toast";
@@ -100,6 +101,7 @@ export function FileCard({ file, isAdmin, onDeleted, view }: FileCardProps) {
             >
               ↓ Download
             </a>
+            <OpenInSheetsButton url={downloadUrl} name={file.file_name} mime={file.mime_type} />
             {isAdmin && !confirmDelete && (
               <button
                 type="button"
@@ -208,6 +210,7 @@ export function FileCard({ file, isAdmin, onDeleted, view }: FileCardProps) {
           >
             ↓ Download
           </a>
+          <OpenInSheetsButton url={downloadUrl} name={file.file_name} mime={file.mime_type} />
 
           {isAdmin && !confirmDelete && (
             <button
