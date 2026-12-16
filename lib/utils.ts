@@ -70,12 +70,6 @@ export function getFileCategory(mimeType: string | null): string {
   if (mimeType.startsWith("audio/")) return "audio";
   if (mimeType === "application/pdf") return "pdf";
   if (
-    mimeType.includes("word") ||
-    mimeType.includes("document") ||
-    mimeType.includes("msword")
-  )
-    return "document";
-  if (
     mimeType.includes("excel") ||
     mimeType.includes("spreadsheet") ||
     mimeType.includes("csv")
@@ -86,6 +80,12 @@ export function getFileCategory(mimeType: string | null): string {
     mimeType.includes("powerpoint")
   )
     return "presentation";
+  if (
+    mimeType.includes("word") ||
+    mimeType.includes("document") ||
+    mimeType.includes("msword")
+  )
+    return "document";
   if (mimeType.includes("zip") || mimeType.includes("compressed"))
     return "archive";
   if (mimeType.startsWith("text/")) return "text";

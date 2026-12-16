@@ -13,6 +13,8 @@ interface UploadModalProps {
   onClose: () => void;
   onSuccess: () => void;
   onNewSubject: (s: SubjectRow) => void;
+  /** Files picked or dropped before the sheet opened (from the hero drop zone). */
+  initialFiles?: File[];
 }
 
 interface QuotaState {
@@ -110,7 +112,7 @@ function StatusGlyph({ tone }: { tone: StatusTone }) {
   }
 }
 
-export function UploadModal({ subjects, onClose, onSuccess, onNewSubject }: UploadModalProps) {
+export function UploadModal({ subjects, onClose, onSuccess, onNewSubject, initialFiles }: UploadModalProps) {
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -179,6 +181,14 @@ export function UploadModal({ subjects, onClose, onSuccess, onNewSubject }: Uplo
       toast.error(errMsg);
     },
   });
+
+  // Queue files handed over from the hero drop zone, once.
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (seeded.current || !initialFiles?.length) return;
+    seeded.current = true;
+    addFiles(initialFiles);
+  }, [initialFiles, addFiles]);
 
   const hasFiles = files.length > 0;
   const pendingCount = files.filter((f) => f.status === "pending").length;
