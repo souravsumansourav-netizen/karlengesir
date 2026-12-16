@@ -10,7 +10,7 @@ import {
   requireTrackerUser,
   resolveCategory,
 } from "@/lib/tracker/server";
-import { MAX_MILESTONES, isSpace, isStatus, isTimeline, isType } from "@/lib/tracker/types";
+import { MAX_MILESTONES, isGradient, isSpace, isStatus, isTimeline, isType } from "@/lib/tracker/types";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +40,7 @@ export async function GET() {
   }
 }
 
-/** POST /api/tracker/tasks { title, description?, type, timeline, space, status?, dueDate?, milestones?, categoryId?, email? } */
+/** POST /api/tracker/tasks { title, description?, type, timeline, space, status?, dueDate?, milestones?, categoryId?, gradient?, email? } */
 export async function POST(request: NextRequest) {
   const auth = await requireTrackerUser();
   if (auth instanceof NextResponse) return auth;
@@ -62,6 +62,8 @@ export async function POST(request: NextRequest) {
     const categoryId = await resolveCategory(body.categoryId, body.space, auth.userId);
     if (categoryId === undefined) return NextResponse.json({ error: "That category isn't available in this space." }, { status: 400 });
 
+    if (body.gradient != null && !isGradient(body.gradient)) return NextResponse.json({ error: "Unknown card colour." }, { status: 400 });
+
     const email = body.email && typeof body.email === "object" ? body.email : null;
     const emailDate = email?.date && !Number.isNaN(Date.parse(email.date)) ? new Date(email.date).toISOString() : null;
 
@@ -78,6 +80,7 @@ export async function POST(request: NextRequest) {
         due_date: dueDate,
         milestones,
         category_id: categoryId,
+        gradient: body.gradient ?? null,
         email_from: email ? cleanText(email.from, 300) || null : null,
         email_date: emailDate,
       })

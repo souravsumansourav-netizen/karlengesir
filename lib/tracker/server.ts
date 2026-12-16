@@ -5,7 +5,7 @@ import { MAX_MILESTONES, type Milestone, type TaskSpace, type TrackerCategory, t
 
 /** Columns sent to the browser (never the storage key itself). */
 export const TASK_COLUMNS =
-  "id, owner_id, space, title, description, type, timeline, status, due_date, milestones, category_id, email_key, email_name, email_from, email_date, created_at, updated_at, completed_at";
+  "id, owner_id, space, title, description, type, timeline, status, due_date, milestones, category_id, gradient, email_key, email_name, email_from, email_date, created_at, updated_at, completed_at";
 
 type Row = Omit<TrackerTask, "has_email" | "owner_name"> & { email_key: string | null };
 export type TaskRow = Row;
@@ -16,6 +16,7 @@ export function publicTask(row: Row, names?: Map<string, string>): TrackerTask {
     ...rest,
     milestones: Array.isArray(rest.milestones) ? rest.milestones : [],
     category_id: rest.category_id ?? null,
+    gradient: rest.gradient ?? null,
     has_email: !!email_key,
     owner_name: names?.get(row.owner_id),
   };

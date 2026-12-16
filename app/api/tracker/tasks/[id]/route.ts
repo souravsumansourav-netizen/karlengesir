@@ -14,13 +14,13 @@ import {
   requireTrackerUser,
   resolveCategory,
 } from "@/lib/tracker/server";
-import { MAX_MILESTONES, isSpace, isStatus, isTimeline, isType } from "@/lib/tracker/types";
+import { MAX_MILESTONES, isGradient, isSpace, isStatus, isTimeline, isType } from "@/lib/tracker/types";
 
 export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** PATCH /api/tracker/tasks/:id — any of title, description, type, timeline, status, dueDate, milestones, categoryId, space. */
+/** PATCH /api/tracker/tasks/:id — any of title, description, type, timeline, status, dueDate, milestones, categoryId, gradient, space. */
 export async function PATCH(request: NextRequest, ctx: Ctx) {
   const auth = await requireTrackerUser();
   if (auth instanceof NextResponse) return auth;
@@ -46,6 +46,10 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
     if ("timeline" in body) {
       if (!isTimeline(body.timeline)) return NextResponse.json({ error: "Pick a timeline." }, { status: 400 });
       patch.timeline = body.timeline;
+    }
+    if ("gradient" in body) {
+      if (body.gradient !== null && !isGradient(body.gradient)) return NextResponse.json({ error: "Unknown card colour." }, { status: 400 });
+      patch.gradient = body.gradient;
     }
     if ("status" in body) {
       if (!isStatus(body.status)) return NextResponse.json({ error: "Invalid status." }, { status: 400 });

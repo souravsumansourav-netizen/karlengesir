@@ -2,6 +2,7 @@ export type TaskSpace = "shared" | "private";
 export type TaskType = "operational" | "tactical" | "strategic" | "data";
 export type TaskTimeline = "immediate" | "short" | "long";
 export type TaskStatus = "todo" | "doing" | "done";
+export type TaskGradient = "sunrise" | "ocean" | "meadow" | "violet" | "rose" | "peach" | "aqua" | "graphite";
 
 export interface Milestone {
   id: string;
@@ -40,6 +41,8 @@ export interface TrackerTask {
   due_date: string | null; // YYYY-MM-DD
   milestones: Milestone[];
   category_id: string | null;
+  /** Card colour; null = follow the timeline. */
+  gradient: TaskGradient | null;
   email_name: string | null;
   email_from: string | null;
   email_date: string | null;
@@ -94,3 +97,25 @@ export const isSpace = (v: unknown): v is TaskSpace => v === "shared" || v === "
 
 /** Email attachments larger than this are rejected (Cloud Run caps request bodies at 32 MB). */
 export const EMAIL_MAX_BYTES = 20 * 1024 * 1024;
+
+/**
+ * Card gradients. `ink` is the text colour that reads on the colour band:
+ * dark ink on the pale ones (yellow, mint, peach, aqua), white on the deep ones.
+ */
+export const GRADIENTS: { key: TaskGradient; label: string; from: string; to: string; ink: "dark" | "light" }[] = [
+  { key: "sunrise", label: "Sunrise", from: "#ffe27a", to: "#ff9f0a", ink: "dark" },
+  { key: "ocean", label: "Ocean", from: "#7cc8ff", to: "#3a5bff", ink: "light" },
+  { key: "meadow", label: "Meadow", from: "#c8f59a", to: "#34c759", ink: "dark" },
+  { key: "violet", label: "Violet", from: "#b9a7ff", to: "#5b4ff0", ink: "light" },
+  { key: "rose", label: "Rose", from: "#ffa8c5", to: "#ff2d6f", ink: "light" },
+  { key: "peach", label: "Peach", from: "#ffd3b0", to: "#ff8a5c", ink: "dark" },
+  { key: "aqua", label: "Aqua", from: "#a6f4ee", to: "#22c3cf", ink: "dark" },
+  { key: "graphite", label: "Graphite", from: "#b8bcc8", to: "#4a5063", ink: "light" },
+];
+
+/** Default gradient for each timeline, so colour still tells you how urgent a task is. */
+export const TIMELINE_GRADIENT: Record<TaskTimeline, TaskGradient> = { immediate: "sunrise", short: "ocean", long: "meadow" };
+
+export const isGradient = (v: unknown): v is TaskGradient => GRADIENTS.some((g) => g.key === v);
+export const gradientOf = (t: { gradient?: TaskGradient | null; timeline: TaskTimeline }) =>
+  GRADIENTS.find((g) => g.key === (t.gradient || TIMELINE_GRADIENT[t.timeline]))!;

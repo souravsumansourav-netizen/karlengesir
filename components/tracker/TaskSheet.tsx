@@ -2,12 +2,15 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  GRADIENTS,
   MAX_MILESTONES,
+  TIMELINE_GRADIENT,
   STATUSES,
   TIMELINES,
   TYPES,
   type Milestone,
   type TaskSpace,
+  type TaskGradient,
   type TaskStatus,
   type TaskTimeline,
   type TaskType,
@@ -30,6 +33,8 @@ export interface TaskDraft {
   dueDate: string | null;
   milestones: Milestone[];
   categoryId: string | null;
+  /** null = follow the timeline */
+  gradient: TaskGradient | null;
 }
 
 export interface EmailSource {
@@ -264,6 +269,45 @@ export function TaskSheet({ task, initial, email, canChangeSpace, categories, on
                   <small>{t.hint}</small>
                 </span>
               </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Card colour: Auto follows the timeline, or pick one */}
+        <div className="tk-field">
+          <span className="tk-label">
+            Card colour <small className="tk-label__hint">{d.gradient ? GRADIENTS.find((g) => g.key === d.gradient)?.label : "Auto · follows timeline"}</small>
+          </span>
+          <div className="tf-swatches" role="radiogroup" aria-label="Card colour">
+            {(() => {
+              const auto = GRADIENTS.find((g) => g.key === TIMELINE_GRADIENT[d.timeline])!;
+              return (
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={d.gradient === null}
+                  aria-label="Auto, follows the timeline"
+                  title="Auto (follows the timeline)"
+                  className={`tf-swatch tf-swatch--auto ${d.gradient === null ? "is-active" : ""}`}
+                  style={{ ["--g-from" as string]: auto.from, ["--g-to" as string]: auto.to }}
+                  onClick={() => set("gradient", null)}
+                >
+                  <span>A</span>
+                </button>
+              );
+            })()}
+            {GRADIENTS.map((g) => (
+              <button
+                key={g.key}
+                type="button"
+                role="radio"
+                aria-checked={d.gradient === g.key}
+                aria-label={g.label}
+                title={g.label}
+                className={`tf-swatch ${d.gradient === g.key ? "is-active" : ""}`}
+                style={{ ["--g-from" as string]: g.from, ["--g-to" as string]: g.to }}
+                onClick={() => set("gradient", g.key)}
+              />
             ))}
           </div>
         </div>
