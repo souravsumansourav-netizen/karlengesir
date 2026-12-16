@@ -19,12 +19,33 @@ import {
 } from "@/lib/notes/formatters";
 import styles from "./notes.module.css";
 
+/** What was typed or pasted somewhere else (the quick bar) to start the note with. */
+export interface NoteSeed {
+  text?: string;
+  html?: string;
+  files?: File[];
+}
+
 interface NoteInputProps {
   onSave: (content: string) => Promise<boolean>;
   disabled?: boolean;
+  seed?: NoteSeed | null;
+  /** Extra buttons at the start of the footer. */
+  footerStart?: React.ReactNode;
 }
 
-export function NoteInput({ onSave, disabled = false }: NoteInputProps) {
+/** Pull everything useful out of a paste while the clipboard is still readable. */
+export function readClipboard(data: DataTransfer | null): NoteSeed {
+  const files = Array.from(data?.files || []).filter((f) => f.type.startsWith("image/"));
+  for (const item of Array.from(data?.items || [])) {
+    if (!item.type.startsWith("image/")) continue;
+    const file = item.getAsFile();
+    if (file && !files.some((f) => f.name === file.name && f.size === file.size)) files.push(file);
+  }
+  return { files, html: data?.getData("text/html") || "", text: data?.getData("text/plain") || "" };
+}
+
+export function NoteInput({ onSave, disabled = false, seed = null, footerStart }: NoteInputProps) {
   const [content, setContent] = useState("");
   const [images, setImages] = useState<AttachedImage[]>([]);
   const [isSaving, setIsSaving] = useState(false);
@@ -123,58 +144,67 @@ export function NoteInput({ onSave, disabled = false }: NoteInputProps) {
   };
 
   /**
-   * Handles Paste events for both Excel tabular data and images
+   * Turns pasted content into note content: images are uploaded, Excel / web
+   * tables become tables. Returns false for plain text (left to the browser).
    */
-  const handlePaste = async (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    // 1. Check for image files in clipboard
-    const clipboardFiles = Array.from(e.clipboardData?.files || []);
-    const imageFiles = clipboardFiles.filter((f) => f.type.startsWith("image/"));
-
-    // Also check clipboard items (e.g. screenshots on Mac/Windows)
-    const items = Array.from(e.clipboardData?.items || []);
-    const itemImageFiles: File[] = [];
-    for (const item of items) {
-      if (item.type.startsWith("image/")) {
-        const file = item.getAsFile();
-        if (file && !imageFiles.some((f) => f.name === file.name && f.size === file.size)) {
-          itemImageFiles.push(file);
-        }
-      }
+  const ingest = async ({ files = [], html = "", text = "" }: NoteSeed): Promise<boolean> => {
+    // 1. Images (files or screenshots)
+    if (files.length > 0) {
+      await addImageFiles(files);
+      return true;
     }
 
-    const allImages = [...imageFiles, ...itemImageFiles];
-    if (allImages.length > 0) {
-      e.preventDefault();
-      await addImageFiles(allImages);
-      return;
-    }
-
-    // 2. Check for tabular data from HTML (Excel / Google Sheets / web table)
-    const html = e.clipboardData?.getData("text/html");
+    // 2. Tabular data from HTML (Excel / Google Sheets / web table)
     if (html && html.includes("<table")) {
       const markdownTable = convertHtmlTableToMarkdown(html);
       if (markdownTable) {
-        e.preventDefault();
         insertTextAtCursor(markdownTable);
         toast.success("Excel table formatted successfully");
-        return;
+        return true;
       }
     }
 
-    // 3. Check for TSV tabular data (tab-separated plain text from Excel or Calc)
-    const plainText = e.clipboardData?.getData("text/plain");
-    if (plainText && plainText.includes("\t")) {
-      const markdownTable = convertTsvToMarkdown(plainText);
+    // 3. TSV tabular data (tab-separated plain text from Excel or Calc)
+    if (text && text.includes("\t")) {
+      const markdownTable = convertTsvToMarkdown(text);
       if (markdownTable) {
-        e.preventDefault();
         insertTextAtCursor(markdownTable);
         toast.success("Tabular data formatted successfully");
-        return;
+        return true;
       }
     }
-
-    // If regular plain text, let browser default paste behavior proceed
+    return false;
   };
+
+  /**
+   * Handles Paste events for both Excel tabular data and images
+   */
+  const handlePaste = async (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const clip = readClipboard(e.clipboardData);
+    const special =
+      (clip.files?.length ?? 0) > 0 ||
+      (clip.html?.includes("<table") && convertHtmlTableToMarkdown(clip.html)) ||
+      (clip.text?.includes("\t") && convertTsvToMarkdown(clip.text));
+    if (!special) return; // plain text: let the browser paste it
+    e.preventDefault();
+    await ingest(clip);
+  };
+
+  // Start from what was typed / pasted in the quick bar.
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (!seed || seeded.current) return;
+    seeded.current = true;
+    const el = textareaRef.current;
+    el?.focus();
+    ingest(seed).then((handled) => {
+      if (!handled && seed.text) {
+        setContent(seed.text);
+        setTimeout(() => el?.setSelectionRange(seed.text!.length, seed.text!.length), 0);
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seed]);
 
   const handleRemoveImage = (indexToRemove: number) => {
     setImages((prev) => prev.filter((_, idx) => idx !== indexToRemove));
@@ -309,6 +339,7 @@ export function NoteInput({ onSave, disabled = false }: NoteInputProps) {
         </div>
 
         <div className={styles.inputActions}>
+          {footerStart}
           <input
             ref={fileInputRef}
             type="file"

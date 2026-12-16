@@ -3,7 +3,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNotes } from "@/lib/notes/useNotes";
 import type { Note } from "@/lib/notes/types";
-import { NoteInput } from "@/components/notes/NoteInput";
+import toast from "react-hot-toast";
+import { NoteInput, readClipboard, type NoteSeed } from "@/components/notes/NoteInput";
 import { NoteCard } from "@/components/notes/NoteCard";
 import { NoteModal } from "@/components/notes/NoteModal";
 import { NoteSkeleton } from "@/components/notes/NoteSkeleton";
@@ -18,6 +19,7 @@ const TABS: { key: Range; label: string }[] = [
   { key: "month", label: "This Month" },
 ];
 
+const reduceMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 /** Monday of the current week */
 const startOfWeek = (d: Date) => {
@@ -42,6 +44,15 @@ export default function NotesBoardPage() {
   const { notes, loading, addNote, updateNote, deleteNote } = useNotes();
   const [activeNote, setActiveNote] = useState<Note | null>(null);
   const [composing, setComposing] = useState(false);
+  const [seed, setSeed] = useState<NoteSeed | null>(null);
+  const [closing, setClosing] = useState(false);
+  const quickRef = useRef<HTMLInputElement>(null);
+  /** Open the new-note sheet, optionally starting with typed / pasted content. */
+  const startNote = (from: NoteSeed | null = null) => {
+    setSeed(from);
+    setClosing(false);
+    setComposing(true);
+  };
   const [range, setRange] = useState<Range>("all");
   const [month, setMonth] = useState(() => {
     const n = new Date();
@@ -104,24 +115,51 @@ export default function NotesBoardPage() {
     return () => window.removeEventListener("resize", measure);
   }, [range, counts.c]);
 
-  // ── Composer sheet ───────────────────────────────────────────
+  // ── Composer sheet (slides in from the right) ─────────────────
   const composerRef = useRef<HTMLDivElement>(null);
+  const closeComposer = () => {
+    if (reduceMotion()) return finishClose();
+    setClosing(true); // slide out the way it came in, then unmount
+    window.setTimeout(finishClose, 300);
+  };
+  const finishClose = () => {
+    setComposing(false);
+    setClosing(false);
+    setSeed(null);
+  };
   useEffect(() => {
     if (!composing) return;
-    const t = window.setTimeout(() => composerRef.current?.querySelector("textarea")?.focus(), 60);
+    // A seeded note focuses itself (so fast typing isn't lost); otherwise focus here.
+    const t = seed ? 0 : window.setTimeout(() => composerRef.current?.querySelector("textarea")?.focus(), 60);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setComposing(false);
+      if (e.key === "Escape") closeComposer();
     };
     window.addEventListener("keydown", onKey);
     return () => {
       window.clearTimeout(t);
       window.removeEventListener("keydown", onKey);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [composing]);
+
+  // ⌘K (Ctrl+K) or "/" jumps to the quick note bar.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      const typing = tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement)?.isContentEditable;
+      if (((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") || (e.key === "/" && !typing)) {
+        if (composing || activeNote) return;
+        e.preventDefault();
+        quickRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [composing, activeNote]);
 
   const saveNew = async (content: string) => {
     const ok = await addNote(content);
-    if (ok) setComposing(false);
+    if (ok) closeComposer();
     return ok;
   };
 
@@ -140,10 +178,6 @@ export default function NotesBoardPage() {
           <h1 className={styles.boardTitle}>My Notes</h1>
           <p className={styles.boardSubtitle}>Type or paste anything to share instantly.</p>
         </div>
-        <button type="button" className={styles.primaryPill} onClick={() => setComposing(true)}>
-          <IconPencil size={16} />
-          New Note
-        </button>
       </section>
 
       {/* Tabs + month */}
@@ -184,14 +218,14 @@ export default function NotesBoardPage() {
         {loading ? (
           <NoteSkeleton />
         ) : notes.length === 0 ? (
-          <EmptyNotes onNew={() => setComposing(true)} />
+          <EmptyNotes onNew={() => startNote()} />
         ) : (
           <div className={styles.masonryGrid}>
             {shown.map((note) => (
               <NoteCard key={note.id} note={note} onClick={setActiveNote} onDelete={handleDelete} />
             ))}
             {shown.length === 0 && <p className={styles.rangeEmpty}>{emptyText[range]}</p>}
-            <button type="button" className={styles.newTile} onClick={() => setComposing(true)}>
+            <button type="button" className={styles.newTile} onClick={() => startNote()}>
               <span className={styles.newTileIcon}>
                 <IconPencil size={16} />
               </span>
@@ -201,35 +235,92 @@ export default function NotesBoardPage() {
         )}
       </section>
 
-      {/* New note sheet (same composer as before: text, tables, images) */}
+      {/* Floating quick bar: type or paste to start a note, or tap + */}
+      <div className={`${styles.dock} ${composing || activeNote ? styles.dockHidden : ""}`}>
+        <label className={styles.dockField}>
+          <svg className={styles.dockIcon} width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z" />
+            <path d="M13.5 6.5l4 4" />
+          </svg>
+          <input
+            ref={quickRef}
+            className={styles.dockInput}
+            placeholder="Type or paste a new note…"
+            aria-label="Start a new note"
+            value=""
+            onChange={(e) => e.target.value && startNote({ text: e.target.value })}
+            onPaste={(e) => {
+              e.preventDefault();
+              const clip = readClipboard(e.clipboardData);
+              if (clip.files?.length || clip.text || clip.html) startNote(clip);
+            }}
+            tabIndex={composing || activeNote ? -1 : 0}
+          />
+          <kbd className={styles.dockKbd} aria-hidden="true">⌘K</kbd>
+        </label>
+        <button
+          type="button"
+          className={styles.dockNew}
+          onClick={() => startNote()}
+          aria-label="New note"
+          title="New note"
+          tabIndex={composing || activeNote ? -1 : 0}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </button>
+      </div>
+
+      {/* New note: half-screen sheet from the right (same composer: text, tables, images) */}
       {composing && (
         <div
-          className={styles.composerOverlay}
+          className={`${styles.sideOverlay} ${closing ? styles.sideClosing : ""}`}
           role="dialog"
           aria-modal="true"
           aria-label="New note"
           onMouseDown={(e) => {
             if (e.target !== e.currentTarget) return;
             const text = composerRef.current?.querySelector("textarea")?.value.trim();
-            if (!text) setComposing(false); // never lose typed text to a stray click
+            if (!text) closeComposer(); // never lose typed text to a stray click
           }}
         >
-          <div className={styles.composerPanel} ref={composerRef}>
-            <div className={styles.composerHead}>
+          <aside className={styles.sidePanel} ref={composerRef}>
+            <header className={styles.sideHead}>
               <div>
                 <span className={styles.cardDate}>
-                  {new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}
+                  {new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}
                 </span>
                 <h2 className={styles.composerTitle}>New Note</h2>
               </div>
-              <button type="button" className={styles.roundBtn} onClick={() => setComposing(false)} aria-label="Close">
+              <button type="button" className={styles.roundBtn} onClick={closeComposer} aria-label="Close">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
                   <path d="M6 6l12 12M18 6L6 18" />
                 </svg>
               </button>
+            </header>
+            <div className={styles.sideBody}>
+              <NoteInput
+                onSave={saveNew}
+                seed={seed}
+                footerStart={
+                  <button
+                    type="button"
+                    className={styles.docBtn}
+                    onClick={() => toast("Opening notes in Google Docs is coming next.", { icon: "📄" })}
+                    title="Open this note as a Google Doc you can share"
+                  >
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M6 2.5h8.5L19.5 7.5V20a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 20V4A1.5 1.5 0 0 1 6 2.5z" fill="#4285f4" />
+                      <path d="M14.5 2.5v5h5z" fill="#a1c2fa" />
+                      <path d="M8 11.5h8M8 14.5h8M8 17.5h5" stroke="#fff" strokeWidth="1.5" strokeLinecap="round" />
+                    </svg>
+                    Open as Word doc
+                  </button>
+                }
+              />
             </div>
-            <NoteInput onSave={saveNew} />
-          </div>
+          </aside>
         </div>
       )}
 
