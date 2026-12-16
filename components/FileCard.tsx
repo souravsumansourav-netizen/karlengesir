@@ -101,7 +101,7 @@ export function FileCard({ file, isAdmin, onDeleted, view }: FileCardProps) {
             >
               ↓ Download
             </a>
-            <OpenInSheetsButton url={downloadUrl} name={file.file_name} mime={file.mime_type} />
+            <OpenInSheetsButton url={downloadUrl} name={file.file_name} mime={file.mime_type} size={file.size_bytes} />
             {isAdmin && !confirmDelete && (
               <button
                 type="button"
@@ -210,7 +210,7 @@ export function FileCard({ file, isAdmin, onDeleted, view }: FileCardProps) {
           >
             ↓ Download
           </a>
-          <OpenInSheetsButton url={downloadUrl} name={file.file_name} mime={file.mime_type} />
+          <OpenInSheetsButton url={downloadUrl} name={file.file_name} mime={file.mime_type} size={file.size_bytes} />
 
           {isAdmin && !confirmDelete && (
             <button

@@ -63,6 +63,7 @@ const PREVIEW_SHARE = 0.4;
 // ---------------------------------------------------------------- memory cache
 
 const MEM_ITEM_MAX = 4 * MB;
+const CHUNKED_ABOVE = 30 * MB;
 const MEM_TOTAL_MAX = 48 * MB;
 type MemEntry = { body: Uint8Array; type: string };
 const mem = new Map<string, MemEntry>();
@@ -198,7 +199,9 @@ export async function serveStoredFile(request: Request, opts: ServeOptions): Pro
         ...common,
         "Content-Type": opts.mime || type || "application/octet-stream",
         "Content-Disposition": formatContentDisposition(opts.disposition, opts.filename),
-        ...(length != null ? { "Content-Length": String(length) } : {}),
+        // Cloud Run rejects HTTP/1 responses over 32 MiB that declare their length;
+        // without Content-Length big files are sent in chunks, which has no size limit.
+        ...(length != null && length <= CHUNKED_ABOVE ? { "Content-Length": String(length) } : {}),
       },
     });
   };

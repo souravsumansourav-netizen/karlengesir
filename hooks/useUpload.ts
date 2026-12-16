@@ -36,6 +36,29 @@ interface CompletedPart {
   etag: string;
 }
 
+/** PUT/POST with byte-level upload progress (fetch can't report upload progress). */
+function sendWithProgress(
+  method: "PUT" | "POST",
+  url: string,
+  body: Blob | FormData,
+  onProgress: (loaded: number) => void,
+  signal: AbortSignal
+): Promise<{ status: number; etag: string | null; text: string }> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(new Error("Upload cancelled by user"));
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, url);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress(e.loaded);
+    };
+    xhr.onload = () => resolve({ status: xhr.status, etag: xhr.getResponseHeader("ETag"), text: xhr.responseText });
+    xhr.onerror = () => reject(new Error("network"));
+    xhr.onabort = () => reject(new Error("Upload cancelled by user"));
+    signal.addEventListener("abort", () => xhr.abort(), { once: true });
+    xhr.send(body);
+  });
+}
+
 export function useUpload({ onNewSubject, onAllComplete, onError }: UseUploadOptions) {
   const [files, setFiles] = useState<FileToUpload[]>([]);
   const [uploaderName, setUploaderName] = useState(ANON_UPLOADER_DEFAULT);
@@ -316,6 +339,19 @@ export function useUpload({ onNewSubject, onAllComplete, onError }: UseUploadOpt
     const completedParts: CompletedPart[] = [];
     const partBytesUploaded = new Array(totalParts).fill(0);
 
+    // Live progress: count bytes of every part as they are sent, not only finished parts.
+    let lastReport = 0;
+    const reportProgress = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastReport < 120) return; // ~8 updates a second is plenty
+      lastReport = now;
+      const totalBytesUploaded = Math.min(entry.file.size, partBytesUploaded.reduce((a, b) => a + b, 0));
+      updateFile(entry.id, {
+        progress: Math.min(98, Math.round((totalBytesUploaded / entry.file.size) * 100)),
+        bytesUploaded: totalBytesUploaded,
+      });
+    };
+
     // Queue of part indexes to process
     let currentPartIndex = 0;
     // If direct B2 connection fails on any part (ISP block, ad-blocker, etc.), switch all parts to server proxy
@@ -337,18 +373,18 @@ export function useUpload({ onNewSubject, onAllComplete, onError }: UseUploadOpt
         let cleanEtag: string | null = null;
 
         // Try direct B2 PUT first if not previously blocked
+        const track = (loaded: number) => {
+          partBytesUploaded[partIdx] = Math.min(loaded, chunk.size);
+          reportProgress();
+        };
+
         if (!directBlocked) {
           try {
-            const res = await fetch(part.url, {
-              method: "PUT",
-              body: chunk,
-              signal: controller.signal,
-            });
+            const res = await sendWithProgress("PUT", part.url, chunk, track, controller.signal);
 
-            if (res.ok) {
-              const etagHeader = res.headers.get("etag") || res.headers.get("ETag");
-              if (etagHeader) {
-                cleanEtag = etagHeader.replace(/^"|"$/g, "");
+            if (res.status >= 200 && res.status < 300) {
+              if (res.etag) {
+                cleanEtag = res.etag.replace(/^"|"$/g, "");
               }
             } else {
               console.warn(`Direct B2 upload for part ${part.partNumber} returned status ${res.status}`);
@@ -372,19 +408,18 @@ export function useUpload({ onNewSubject, onAllComplete, onError }: UseUploadOpt
             formData.append("partNumber", String(part.partNumber));
             formData.append("storageProvider", storageProvider);
 
-            const proxyRes = await fetch("/api/upload/proxy-part", {
-              method: "POST",
-              body: formData,
-              signal: controller.signal,
-            });
-
-            if (!proxyRes.ok) {
-              const errData = await proxyRes.json().catch(() => ({}));
-              throw new Error(errData.error || `Proxy part upload failed with status ${proxyRes.status}`);
+            partBytesUploaded[partIdx] = 0; // restart this part's count on the proxy route
+            const proxyRes = await sendWithProgress("POST", "/api/upload/proxy-part", formData, track, controller.signal);
+            let proxyData: { etag?: string; error?: string } = {};
+            try {
+              proxyData = JSON.parse(proxyRes.text || "{}");
+            } catch {
+              // non-JSON error page
             }
-
-            const proxyData = await proxyRes.json();
-            cleanEtag = proxyData.etag;
+            if (proxyRes.status < 200 || proxyRes.status >= 300) {
+              throw new Error(proxyData.error || `Proxy part upload failed with status ${proxyRes.status}`);
+            }
+            cleanEtag = proxyData.etag ?? null;
           } catch (proxyErr: unknown) {
             lastError = proxyErr instanceof Error ? proxyErr : new Error(String(proxyErr));
             if (controller.signal.aborted) throw lastError;
@@ -404,13 +439,7 @@ export function useUpload({ onNewSubject, onAllComplete, onError }: UseUploadOpt
           });
 
           partBytesUploaded[partIdx] = chunk.size;
-          const totalBytesUploaded = partBytesUploaded.reduce((a, b) => a + b, 0);
-          const percent = Math.min(98, Math.round((totalBytesUploaded / entry.file.size) * 100));
-
-          updateFile(entry.id, {
-            progress: percent,
-            bytesUploaded: totalBytesUploaded,
-          });
+          reportProgress(true);
 
           return; // Success
         }

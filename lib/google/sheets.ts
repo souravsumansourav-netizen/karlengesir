@@ -115,6 +115,74 @@ function requestToken(google: GoogleOAuth, clientId: string): Promise<string> {
   });
 }
 
+// ---------------------------------------------------------------- upload
+
+/** Google's own limit for files converted to Google Sheets. */
+const SHEETS_IMPORT_MAX = 100 * 1024 * 1024;
+/** Chunk size for resumable uploads (must be a multiple of 256 KB). */
+const CHUNK = 16 * 1024 * 1024;
+
+async function googleError(res: Response, fallback: string): Promise<Error> {
+  if (res.status === 401) {
+    token = null;
+    return new Error("Google sign-in expired. Click again.");
+  }
+  const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+  const msg = body?.error?.message || "";
+  if (/too large|cell|limit/i.test(msg)) {
+    return new Error("Google Sheets can't open a sheet this big (its limit is 10 million cells). Download it instead.");
+  }
+  return new Error(msg || fallback);
+}
+
+/**
+ * Resumable upload: Drive's quick "multipart" upload only accepts files up to 5 MB, so
+ * anything bigger goes up in 16 MB chunks. Each chunk is retried once on a network error.
+ */
+async function uploadResumable(
+  file: Blob,
+  meta: { name: string; mimeType: string },
+  contentType: string,
+  accessToken: string
+): Promise<{ id: string; webViewLink?: string }> {
+  if (file.size > SHEETS_IMPORT_MAX) {
+    throw new Error(`Google Sheets only opens files up to 100 MB; this one is ${Math.round(file.size / 1048576)} MB. Download it instead.`);
+  }
+  const start = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,webViewLink", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json; charset=UTF-8",
+      "X-Upload-Content-Type": contentType,
+      "X-Upload-Content-Length": String(file.size),
+    },
+    body: JSON.stringify(meta),
+  });
+  if (!start.ok) throw await googleError(start, "Google Drive refused the file.");
+  const session = start.headers.get("Location");
+  if (!session) throw new Error("Google Drive didn't start the upload.");
+
+  let offset = 0;
+  for (;;) {
+    const end = Math.min(offset + CHUNK, file.size);
+    const put = (): Promise<Response> =>
+      fetch(session, {
+        method: "PUT",
+        headers: { "Content-Range": file.size ? `bytes ${offset}-${end - 1}/${file.size}` : "bytes */0" },
+        body: file.slice(offset, end),
+      });
+    const res = await put().catch(() => put());
+    if (res.status === 308) {
+      // Chunk stored; Google says how far it got.
+      const range = res.headers.get("Range");
+      offset = range ? Number(range.split("-")[1]) + 1 : end;
+      continue;
+    }
+    if (!res.ok) throw await googleError(res, "Google Drive couldn't convert the file.");
+    return (await res.json()) as { id: string; webViewLink?: string };
+  }
+}
+
 // ---------------------------------------------------------------- open
 
 export interface SheetSource {
@@ -122,6 +190,8 @@ export interface SheetSource {
   url: string;
   name: string;
   mime?: string | null;
+  /** Size in bytes, if known: too-big files are refused before reading them from storage. */
+  size?: number | null;
 }
 
 /**
@@ -135,6 +205,9 @@ export async function openInGoogleSheets(
   tab: Window | null
 ): Promise<string> {
   try {
+    if (src.size && src.size > SHEETS_IMPORT_MAX) {
+      throw new Error(`Google Sheets only opens files up to 100 MB; this one is ${Math.round(src.size / 1048576)} MB. Download it instead.`);
+    }
     const tokenPromise = requestToken(google, clientId);
     const fileRes = await fetch(src.url);
     if (!fileRes.ok) {
@@ -145,24 +218,7 @@ export async function openInGoogleSheets(
     const accessToken = await tokenPromise;
 
     const meta = { name: src.name.replace(/\.[^.]+$/, ""), mimeType: "application/vnd.google-apps.spreadsheet" };
-    const form = new FormData();
-    form.append("metadata", new Blob([JSON.stringify(meta)], { type: "application/json" }));
-    form.append("file", new Blob([bytes], { type: sourceMime(src.name, src.mime) }));
-
-    const up = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${accessToken}` },
-      body: form,
-    });
-    if (up.status === 401) {
-      token = null;
-      throw new Error("Google sign-in expired. Click again.");
-    }
-    if (!up.ok) {
-      const err = (await up.json().catch(() => null)) as { error?: { message?: string } } | null;
-      throw new Error(err?.error?.message || "Google Drive refused the file.");
-    }
-    const { id, webViewLink } = (await up.json()) as { id: string; webViewLink?: string };
+    const { id, webViewLink } = await uploadResumable(bytes, meta, sourceMime(src.name, src.mime), accessToken);
     const link = webViewLink || `https://docs.google.com/spreadsheets/d/${id}/edit`;
     if (tab && !tab.closed) tab.location.href = link;
     return link;

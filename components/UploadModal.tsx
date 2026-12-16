@@ -43,7 +43,7 @@ function getStatus(f: FileToUpload, batchRunning: boolean): StatusInfo {
         : { tone: "ready", label: "Ready", detail: size };
     case "uploading":
       if (f.bytesUploaded === 0 && f.progress === 0) {
-        return { tone: "active", label: "Preparing", detail: size, indeterminate: true };
+        return { tone: "active", label: "Starting…", detail: `0% · 0 B of ${size}`, indeterminate: true };
       }
       if (f.progress >= 98) {
         return { tone: "active", label: "Finalizing", detail: size, indeterminate: true };

@@ -2037,3 +2037,43 @@ html, body { overflow-x: clip; }
 .auth__card .form-input, .dv-sheet .form-input, .dv-sheet .form-select { background: var(--fill); }
 .auth__seg { background: var(--fill); }
 .auth__seg button.is-active { background: var(--seg-active); }
+
+/* ─── Admin: delete by date ─────────────────────────────────── */
+.bulkdel { max-width: 640px; display: flex; flex-direction: column; }
+.bulkdel__body { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-2) 0 var(--sp-4); min-height: 0; }
+.bulkdel__range { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+.bulkdel__chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: calc(var(--sp-2) * -1); }
+.bulkdel__seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 3px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); }
+.bulkdel__segbtn { border: 0; background: transparent; color: var(--text-secondary); font: inherit; font-size: .85rem; font-weight: 600; padding: 7px 10px; border-radius: 7px; cursor: pointer; transition: background .15s ease, color .15s ease; }
+.bulkdel__segbtn:hover { color: var(--text-primary); }
+.bulkdel__segbtn--on { background: var(--card-hover); color: var(--text-primary); box-shadow: 0 1px 3px rgba(0,0,0,.18); }
+.bulkdel__note { margin: 0; font-size: .78rem; color: var(--text-muted); }
+.bulkdel__find { align-self: flex-start; }
+.bulkdel__results { display: flex; flex-direction: column; gap: var(--sp-3); min-height: 0; }
+.bulkdel__summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: .9rem; padding: var(--sp-3); border-radius: var(--r-md); background: var(--danger-dim, rgba(255,69,58,.1)); color: var(--text-primary); }
+.bulkdel__dot { color: var(--text-muted); }
+.bulkdel__keepcount { color: var(--success); font-weight: 600; }
+.bulkdel__kept { display: flex; flex-wrap: wrap; gap: 6px; }
+.bulkdel__keptchip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--success); background: var(--success-dim); color: var(--success); font: inherit; font-size: .78rem; font-weight: 600; cursor: pointer; }
+.bulkdel__keptchip > span { opacity: .7; font-size: .7rem; }
+.bulkdel__list { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--r-md); }
+.bulkdel__row + .bulkdel__row { border-top: 1px solid var(--border); }
+.bulkdel__rowlabel { display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: 10px; padding: 9px 12px; cursor: pointer; }
+.bulkdel__rowlabel:hover { background: rgba(127,127,127,.06); }
+.bulkdel__rowlabel input { width: 16px; height: 16px; accent-color: var(--success); cursor: pointer; }
+.bulkdel__keep { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); }
+.bulkdel__row--kept .bulkdel__keep { color: var(--success); }
+.bulkdel__row--kept { background: var(--success-dim); }
+.bulkdel__info { display: flex; flex-direction: column; min-width: 0; }
+.bulkdel__name { font-size: .88rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bulkdel__row:not(.bulkdel__row--kept) .bulkdel__name { text-decoration: line-through; text-decoration-color: rgba(255,69,58,.45); }
+.bulkdel__meta { font-size: .74rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bulkdel__size { font-size: .78rem; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.bulkdel__empty { padding: 14px; text-align: center; color: var(--text-muted); font-size: .85rem; }
+.bulkdel__footer { flex-wrap: wrap; }
+.bulkdel__warn { flex: 1 1 100%; margin: 0 0 var(--sp-2); font-size: .85rem; color: var(--danger, #ff453a); font-weight: 600; }
+@media (max-width: 560px) {
+  .bulkdel__range { grid-template-columns: 1fr; }
+  .bulkdel__rowlabel { grid-template-columns: auto 1fr auto; }
+  .bulkdel__keep { display: none; }
+}

@@ -9,6 +9,7 @@ import { FileCard } from "@/components/FileCard";
 import { Filters } from "@/components/Filters";
 import { LoadingSkeleton, EmptyState } from "@/components/LoadingSkeleton";
 import { UploadModal } from "@/components/UploadModal";
+import { BulkDeleteModal } from "@/components/admin/BulkDeleteModal";
 import Link from "next/link";
 import toast from "react-hot-toast";
 import { formatBytes } from "@/lib/utils";
@@ -21,6 +22,7 @@ export default function AdminFilesPage() {
   const [view, setView] = useState<"grid" | "list">("list");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [showDateDelete, setShowDateDelete] = useState(false);
 
   const {
     files,
@@ -135,6 +137,9 @@ export default function AdminFilesPage() {
                 {bulkDeleting ? "Deleting…" : `🗑 Delete Selected (${selectedIds.size})`}
               </button>
             )}
+            <button type="button" className="btn btn--ghost" onClick={() => setShowDateDelete(true)}>
+              🗓 Delete by date
+            </button>
             <button
               type="button"
               className="btn btn--primary"
@@ -233,6 +238,16 @@ export default function AdminFilesPage() {
           </div>
         )}
       </div>
+
+      {showDateDelete && (
+        <BulkDeleteModal
+          onClose={() => setShowDateDelete(false)}
+          onDone={() => {
+            setSelectedIds(new Set());
+            refetch();
+          }}
+        />
+      )}
 
       {showUpload && (
         <UploadModal

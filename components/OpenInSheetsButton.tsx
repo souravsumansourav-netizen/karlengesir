@@ -20,11 +20,13 @@ export function OpenInSheetsButton({
   url,
   name,
   mime,
+  size,
   className = "btn btn--ghost btn--sm",
 }: {
   url: string;
   name: string;
   mime?: string | null;
+  size?: number | null;
   className?: string;
 }) {
   const sheet = isSpreadsheet(name, mime);
@@ -55,7 +57,7 @@ export function OpenInSheetsButton({
     if (tab) tab.document.title = "Opening in Google Sheets…";
     const id = toast.loading("Opening in Google Sheets…");
     try {
-      const link = await openInGoogleSheets({ url, name, mime }, ready.google, ready.clientId, tab);
+      const link = await openInGoogleSheets({ url, name, mime, size }, ready.google, ready.clientId, tab);
       if (tab) {
         toast.success("Opened in Google Sheets", { id });
       } else {
