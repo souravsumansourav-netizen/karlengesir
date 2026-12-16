@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNotes } from "@/lib/notes/useNotes";
 import type { Note } from "@/lib/notes/types";
 import { NoteInput } from "@/components/notes/NoteInput";
@@ -10,17 +10,43 @@ import { NoteSkeleton } from "@/components/notes/NoteSkeleton";
 import { EmptyNotes } from "@/components/notes/EmptyNotes";
 import styles from "@/components/notes/notes.module.css";
 
+type Range = "all" | "today" | "week" | "month";
+const TABS: { key: Range; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "today", label: "Today" },
+  { key: "week", label: "This Week" },
+  { key: "month", label: "This Month" },
+];
+
+const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+/** Monday of the current week */
+const startOfWeek = (d: Date) => {
+  const s = startOfDay(d);
+  s.setDate(s.getDate() - ((s.getDay() + 6) % 7));
+  return s;
+};
+
+const IconPencil = ({ size = 18 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z" />
+    <path d="M13.5 6.5l4 4" />
+  </svg>
+);
+const Chevron = ({ dir }: { dir: "left" | "right" }) => (
+  <svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true">
+    <path d={dir === "left" ? "M8.5 1L2 6l6.5 5z" : "M1.5 1L8 6l-6.5 5z"} fill="currentColor" />
+  </svg>
+);
+
 export default function NotesBoardPage() {
   const { notes, loading, addNote, updateNote, deleteNote } = useNotes();
   const [activeNote, setActiveNote] = useState<Note | null>(null);
-
-  const handleCardClick = (note: Note) => {
-    setActiveNote(note);
-  };
-
-  const handleModalClose = () => {
-    setActiveNote(null);
-  };
+  const [composing, setComposing] = useState(false);
+  const [range, setRange] = useState<Range>("all");
+  const [month, setMonth] = useState(() => {
+    const n = new Date();
+    return new Date(n.getFullYear(), n.getMonth(), 1);
+  });
 
   const handleUpdate = async (id: string, content: string): Promise<boolean> => {
     const success = await updateNote(id, content);
@@ -33,52 +59,182 @@ export default function NotesBoardPage() {
 
   const handleDelete = (id: string) => {
     deleteNote(id);
-    if (activeNote && activeNote.id === id) {
-      setActiveNote(null);
+    if (activeNote && activeNote.id === id) setActiveNote(null);
+  };
+
+  // ── Time filter ─────────────────────────────────────────────
+  const counts = useMemo(() => {
+    const now = new Date();
+    const today = startOfDay(now).getTime();
+    const week = startOfWeek(now).getTime();
+    const mStart = month.getTime();
+    const mEnd = new Date(month.getFullYear(), month.getMonth() + 1, 1).getTime();
+    const inRange: Record<Range, Note[]> = { all: notes, today: [], week: [], month: [] };
+    for (const n of notes) {
+      const t = new Date(n.updated_at).getTime();
+      if (t >= today) inRange.today.push(n);
+      if (t >= week) inRange.week.push(n);
+      if (t >= mStart && t < mEnd) inRange.month.push(n);
     }
+    const c = { all: notes.length, today: inRange.today.length, week: inRange.week.length, month: inRange.month.length };
+    return { c, inRange };
+  }, [notes, month]);
+  const shown = counts.inRange[range];
+
+  const monthLabel = month.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  const thisMonth = (() => {
+    const n = new Date();
+    return month.getFullYear() === n.getFullYear() && month.getMonth() === n.getMonth();
+  })();
+  const shiftMonth = (by: number) => {
+    setMonth((m) => new Date(m.getFullYear(), m.getMonth() + by, 1));
+    setRange("month");
+  };
+
+  // ── Sliding underline under the active tab ─────────────────
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const [bar, setBar] = useState<{ x: number; w: number } | null>(null);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = tabsRef.current?.querySelector<HTMLElement>(`[data-key="${range}"]`);
+      if (el) setBar({ x: el.offsetLeft, w: el.offsetWidth });
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [range, counts.c]);
+
+  // ── Composer sheet ───────────────────────────────────────────
+  const composerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!composing) return;
+    const t = window.setTimeout(() => composerRef.current?.querySelector("textarea")?.focus(), 60);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setComposing(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [composing]);
+
+  const saveNew = async (content: string) => {
+    const ok = await addNote(content);
+    if (ok) setComposing(false);
+    return ok;
+  };
+
+  const emptyText: Record<Range, string> = {
+    all: "",
+    today: "Nothing written today yet.",
+    week: "No notes this week yet.",
+    month: `No notes in ${monthLabel}.`,
   };
 
   return (
     <div className={styles.boardContainer}>
       {/* Header */}
       <section className={styles.boardHeader}>
-        <span className={styles.boardEyebrow}>Open Notes</span>
-        <h1 className={styles.boardTitle}>Notes Board</h1>
-        <p className={styles.boardSubtitle}>
-          Type or paste anything to share instantly. No login required.
-        </p>
+        <div>
+          <h1 className={styles.boardTitle}>My Notes</h1>
+          <p className={styles.boardSubtitle}>Type or paste anything to share instantly.</p>
+        </div>
+        <button type="button" className={styles.primaryPill} onClick={() => setComposing(true)}>
+          <IconPencil size={16} />
+          New Note
+        </button>
       </section>
 
-      {/* Input Form at Top */}
-      <NoteInput onSave={addNote} />
+      {/* Tabs + month */}
+      <div className={styles.boardToolbar}>
+        <div className={styles.tabs} role="tablist" aria-label="Show notes from" ref={tabsRef}>
+          {TABS.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              data-key={t.key}
+              aria-selected={range === t.key}
+              className={`${styles.tab} ${range === t.key ? styles.tabOn : ""}`}
+              onClick={() => setRange(t.key)}
+            >
+              {t.key === "month" && !thisMonth ? month.toLocaleDateString("en-US", { month: "short" }) : t.label}
+              {!loading && <span className={styles.tabCount}>{counts.c[t.key]}</span>}
+            </button>
+          ))}
+          {bar && <span className={styles.tabBar} style={{ transform: `translateX(${bar.x}px)`, width: bar.w }} aria-hidden="true" />}
+        </div>
 
-      {/* Board Layout */}
+        <div className={styles.monthNav}>
+          <button type="button" className={styles.monthArrow} onClick={() => shiftMonth(-1)} aria-label="Previous month">
+            <Chevron dir="left" />
+          </button>
+          <button type="button" className={styles.monthLabel} onClick={() => setRange("month")} aria-label={`Show ${monthLabel}`}>
+            {monthLabel}
+          </button>
+          <button type="button" className={styles.monthArrow} onClick={() => shiftMonth(1)} disabled={thisMonth} aria-label="Next month">
+            <Chevron dir="right" />
+          </button>
+        </div>
+      </div>
+
+      {/* Board */}
       <section id="notes-board-list" aria-label="Notes board">
         {loading ? (
           <NoteSkeleton />
         ) : notes.length === 0 ? (
-          <EmptyNotes />
+          <EmptyNotes onNew={() => setComposing(true)} />
         ) : (
           <div className={styles.masonryGrid}>
-            {notes.map((note) => (
-              <NoteCard
-                key={note.id}
-                note={note}
-                onClick={handleCardClick}
-                onDelete={handleDelete}
-              />
+            {shown.map((note) => (
+              <NoteCard key={note.id} note={note} onClick={setActiveNote} onDelete={handleDelete} />
             ))}
+            {shown.length === 0 && <p className={styles.rangeEmpty}>{emptyText[range]}</p>}
+            <button type="button" className={styles.newTile} onClick={() => setComposing(true)}>
+              <span className={styles.newTileIcon}>
+                <IconPencil size={16} />
+              </span>
+              New Note
+            </button>
           </div>
         )}
       </section>
 
+      {/* New note sheet (same composer as before: text, tables, images) */}
+      {composing && (
+        <div
+          className={styles.composerOverlay}
+          role="dialog"
+          aria-modal="true"
+          aria-label="New note"
+          onMouseDown={(e) => {
+            if (e.target !== e.currentTarget) return;
+            const text = composerRef.current?.querySelector("textarea")?.value.trim();
+            if (!text) setComposing(false); // never lose typed text to a stray click
+          }}
+        >
+          <div className={styles.composerPanel} ref={composerRef}>
+            <div className={styles.composerHead}>
+              <div>
+                <span className={styles.cardDate}>
+                  {new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}
+                </span>
+                <h2 className={styles.composerTitle}>New Note</h2>
+              </div>
+              <button type="button" className={styles.roundBtn} onClick={() => setComposing(false)} aria-label="Close">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+                  <path d="M6 6l12 12M18 6L6 18" />
+                </svg>
+              </button>
+            </div>
+            <NoteInput onSave={saveNew} />
+          </div>
+        </div>
+      )}
+
       {/* Full View / Edit Modal */}
-      <NoteModal
-        note={activeNote}
-        onClose={handleModalClose}
-        onUpdate={handleUpdate}
-        onDelete={handleDelete}
-      />
+      <NoteModal note={activeNote} onClose={() => setActiveNote(null)} onUpdate={handleUpdate} onDelete={handleDelete} />
     </div>
   );
 }

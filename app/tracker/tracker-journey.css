@@ -523,3 +523,152 @@
   .tv-newcat { position: fixed; left: 12px; right: 12px; width: auto; top: auto; }
 }
 @keyframes tvSheetUp { from { transform: translateY(40px); opacity: 0; } }
+
+/* ── Task cards: Apple-style card with a soft colour glow (replaces paper sticky notes) ──
+   The glow still says the timeline: yellow = immediate, blue = short-term, green = long-term.
+   Clean surface, big tight title, grey body, pill tags. No tilt, grain or ruled lines. */
+.tk-tl--immediate { --glow-a: #ffd60a; --glow-b: #ff9f0a; --pill: rgba(255, 159, 10, 0.16); }
+.tk-tl--short     { --glow-a: #64d2ff; --glow-b: #5e5ce6; --pill: rgba(10, 132, 255, 0.14); }
+.tk-tl--long      { --glow-a: #30d158; --glow-b: #b4e86b; --pill: rgba(48, 209, 88, 0.15); }
+
+.tk-card.tv-card,
+[data-theme="light"] .tk-card.tv-card {
+  --ink: #1d1d1f;
+  --ink-2: rgba(60, 60, 67, 0.72);
+  --ink-3: rgba(60, 60, 67, 0.42);
+  --surface: #fbfbfd;
+  --glow-mix: 46%;
+  --glow-mix-b: 34%;
+  padding: 22px 20px 16px;
+  border-radius: 26px;
+  transform: none;
+  filter: none;
+  cursor: pointer;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    radial-gradient(115% 85% at 0% 0%, color-mix(in srgb, var(--glow-a) var(--glow-mix), transparent) 0%, transparent 58%),
+    radial-gradient(90% 75% at 100% 0%, color-mix(in srgb, var(--glow-b) var(--glow-mix-b), transparent) 0%, transparent 60%),
+    var(--surface);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(0, 0, 0, 0.06),
+    0 1px 2px rgba(0, 0, 0, 0.05),
+    0 12px 32px -14px rgba(0, 0, 0, 0.2);
+  transition: transform 320ms cubic-bezier(0.32, 0.72, 0, 1), box-shadow 320ms cubic-bezier(0.32, 0.72, 0, 1), opacity 200ms;
+}
+[data-theme="dark"] .tk-card.tv-card,
+:root:not([data-theme="light"]) .tk-card.tv-card {
+  --ink: #f5f5f7;
+  --ink-2: rgba(235, 235, 245, 0.68);
+  --ink-3: rgba(235, 235, 245, 0.36);
+  --surface: #1c1c1e;
+  --glow-mix: 30%;
+  --glow-mix-b: 22%;
+  filter: none;
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.08),
+    0 1px 2px rgba(0, 0, 0, 0.4),
+    0 16px 36px -16px rgba(0, 0, 0, 0.8);
+}
+[data-theme="dark"] .tk-tl--immediate.tv-card, :root:not([data-theme="light"]) .tk-tl--immediate.tv-card { --ink-accent: #ffd60a; }
+[data-theme="dark"] .tk-tl--short.tv-card, :root:not([data-theme="light"]) .tk-tl--short.tv-card { --ink-accent: #64d2ff; }
+[data-theme="dark"] .tk-tl--long.tv-card, :root:not([data-theme="light"]) .tk-tl--long.tv-card { --ink-accent: #30d158; }
+
+.tk-card.tv-card:hover,
+[data-theme="dark"] .tk-card.tv-card:hover,
+:root:not([data-theme="light"]) .tk-card.tv-card:hover {
+  transform: translateY(-3px);
+  filter: none;
+  box-shadow:
+    inset 0 0 0 0.5px rgba(0, 0, 0, 0.06),
+    0 2px 4px rgba(0, 0, 0, 0.06),
+    0 22px 44px -16px rgba(0, 0, 0, 0.32);
+}
+[data-theme="dark"] .tk-card.tv-card:hover,
+:root:not([data-theme="light"]) .tk-card.tv-card:hover {
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 2px 4px rgba(0, 0, 0, 0.5), 0 24px 48px -16px rgba(0, 0, 0, 0.9);
+}
+.tk-card.tv-card:active { transform: scale(0.985); cursor: pointer; transition-duration: 120ms; }
+.tk-card.tv-card:focus-visible { outline: 2px solid var(--accent, #0a84ff); outline-offset: 3px; }
+.tk-card.tv-card.is-fresh { animation: tvCardIn 520ms cubic-bezier(0.32, 0.72, 0, 1); }
+@keyframes tvCardIn { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
+
+/* Done: the glow fades to grey */
+.tk-card.tv-card.is-done { --glow-a: #8e8e93; --glow-b: #c7c7cc; --pill: rgba(142, 142, 147, 0.16); opacity: 0.72; }
+
+.tk-card.tv-card .tk-card__row { gap: 12px; align-items: flex-start; }
+.tk-card.tv-card .tk-card__title {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
+  font-size: 19px;
+  line-height: 1.22;
+  font-weight: 700;
+  letter-spacing: -0.022em;
+}
+.tk-card.tv-card .tk-card__desc {
+  margin: 10px 0 0;
+  font-size: 14.5px;
+  line-height: 1.45;
+  letter-spacing: -0.006em;
+  color: var(--ink-2);
+  background: none;
+}
+.tk-card.tv-card .tv-mini { margin-top: 14px; }
+.tk-card.tv-card .tk-card__foot { margin: 16px 0 0; gap: 8px; flex-wrap: wrap; }
+
+/* Round check, like the app's round buttons */
+.tk-card.tv-card .tk-check {
+  width: 24px;
+  height: 24px;
+  margin-top: -1px;
+  border: 1.5px solid var(--ink-3);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.tk-card.tv-card .tk-check:hover { border-color: #34c759; color: #34c759; }
+.tk-card.tv-card .tk-check.is-on { background: #34c759; border-color: #34c759; color: #fff; }
+
+/* Pills: type and due date read like the tinted chips in the reference */
+.tk-card.tv-card .tk-tag {
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--pill);
+  box-shadow: none;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  text-transform: none;
+}
+.tk-card.tv-card .tk-due {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--ink-2);
+  font-size: 12.5px;
+}
+.tk-card.tv-card .tk-due.is-soon { color: #c75300; background: rgba(255, 159, 10, 0.16); }
+.tk-card.tv-card .tk-due.is-overdue { color: #d70015; background: rgba(255, 59, 48, 0.14); }
+[data-theme="dark"] .tk-card.tv-card .tk-due.is-soon, :root:not([data-theme="light"]) .tk-card.tv-card .tk-due.is-soon { color: #ffb340; }
+[data-theme="dark"] .tk-card.tv-card .tk-due.is-overdue, :root:not([data-theme="light"]) .tk-card.tv-card .tk-due.is-overdue { color: #ff6961; }
+.tk-card.tv-card .tk-meta--mail {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1), inset 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+  color: var(--ink-2);
+}
+.tk-card.tv-card .tk-avatar--sm { width: 26px; height: 26px; font-size: 11px; box-shadow: 0 0 0 2px var(--surface); }
+.tk-card.tv-card .tv-mini__dot.is-done,
+.tk-card.tv-card .tv-mini__dot.is-done::before { background: #34c759 !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tk-card.tv-card, .tk-card.tv-card:hover { transition: opacity 200ms; transform: none; }
+  .tk-card.tv-card.is-fresh { animation: none; }
+}
+.tk-card.tv-card .tk-ms__check { background: transparent; border-color: var(--ink-3); border-radius: 6px; width: 17px; height: 17px; }
+.tk-card.tv-card .tk-ms__check.is-on { background: #34c759; border-color: #34c759; }
