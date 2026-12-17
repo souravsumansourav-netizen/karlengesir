@@ -119,3 +119,11 @@ export const TIMELINE_GRADIENT: Record<TaskTimeline, TaskGradient> = { immediate
 export const isGradient = (v: unknown): v is TaskGradient => GRADIENTS.some((g) => g.key === v);
 export const gradientOf = (t: { gradient?: TaskGradient | null; timeline: TaskTimeline }) =>
   GRADIENTS.find((g) => g.key === (t.gradient || TIMELINE_GRADIENT[t.timeline]))!;
+
+/** A task on the caller's own Today list. */
+export interface TodayItem {
+  task_id: string;
+  /** Day it was first planned (YYYY-MM-DD, IST). Earlier than today = carried over. */
+  planned_on: string;
+  position: number;
+}

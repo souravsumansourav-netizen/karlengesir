@@ -86,7 +86,7 @@ export function cleanMilestones(v: unknown): Milestone[] | undefined {
   return out.length > MAX_MILESTONES ? undefined : out;
 }
 
-const todayIST = () =>
+export const todayIST = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 
 /* ── Categories ── */

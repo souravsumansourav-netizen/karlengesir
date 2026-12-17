@@ -302,7 +302,18 @@ export function TaskStack({ items, render, focusId, label }: StackProps) {
 }
 
 /** Tasks beyond the stack, as a scrolling list of frosted rows beside it. */
-export function TaskRail({ items, onOpen, focusId }: { items: TrackerTask[]; onOpen: (t: TrackerTask) => void; focusId?: string | null }) {
+export function TaskRail({
+  items,
+  onOpen,
+  focusId,
+  today,
+}: {
+  items: TrackerTask[];
+  onOpen: (t: TrackerTask) => void;
+  focusId?: string | null;
+  /** The person's Today list: shows a ☀︎ toggle on each row. */
+  today?: { ids: Set<string>; add: (t: TrackerTask, from?: HTMLElement | null) => void; remove: (t: TrackerTask) => void };
+}) {
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!focusId) return;
@@ -318,8 +329,8 @@ export function TaskRail({ items, onOpen, focusId }: { items: TrackerTask[]; onO
         {items.map((t) => {
           const type = TYPES.find((x) => x.key === t.type)?.label ?? t.type;
           return (
+            <div key={t.id} className="tf-rowwrap">
             <button
-              key={t.id}
               type="button"
               data-id={t.id}
               className={`tf-row ${t.status === "done" ? "is-done" : ""} ${focusId === t.id ? "is-fresh" : ""}`}
@@ -343,6 +354,22 @@ export function TaskRail({ items, onOpen, focusId }: { items: TrackerTask[]; onO
                 </svg>
               </span>
             </button>
+            {today && (t.status !== "done" || today.ids.has(t.id)) && (
+              <button
+                type="button"
+                className={`tf-today tf-today--row ${today.ids.has(t.id) ? "is-on" : ""}`}
+                aria-pressed={today.ids.has(t.id)}
+                aria-label={today.ids.has(t.id) ? `Remove "${t.title}" from Today` : `Add "${t.title}" to Today`}
+                title={today.ids.has(t.id) ? "On your Today list — tap to remove" : "Add to Today"}
+                onClick={(e) => (today.ids.has(t.id) ? today.remove(t) : today.add(t, e.currentTarget))}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4" />
+                </svg>
+              </button>
+            )}
+            </div>
           );
         })}
       </div>

@@ -20,11 +20,13 @@ import {
   statusFromMilestones,
   type TrackerCategory,
   type TrackerMe,
+  type TodayItem,
   type TrackerTask,
 } from "@/lib/tracker/types";
 import { CategoryEditor, CategoryMap, IconMap, MiniJourney, StatusTabs } from "./Categories";
 import { TaskSheet, type EmailSource, type TaskDraft } from "./TaskSheet";
 import { STACK_MAX, TaskRail, TaskStack } from "./TaskStack";
+import { TodaySheet, type TodayEntry } from "./TodaySheet";
 import {
   IconApps,
   IconCalendar,
@@ -106,19 +108,30 @@ export function TrackerApp() {
   const [fileOver, setFileOver] = useState(false);
   const [appsOpen, setAppsOpen] = useState(false);
   const [fresh, setFresh] = useState<string | null>(null);
+  const [todayItems, setTodayItems] = useState<TodayItem[]>([]);
+  const [todayDate, setTodayDate] = useState("");
+  const [todayOpen, setTodayOpen] = useState(false);
+  const [todayReady, setTodayReady] = useState(false);
+  const pillRef = useRef<HTMLButtonElement>(null);
   const emailInput = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
 
   /* ── data ── */
   const load = useCallback(async (quiet = false) => {
     try {
-      const [d, c] = await Promise.all([
+      const [d, c, td] = await Promise.all([
         api<{ me: TrackerMe; tasks: TrackerTask[] }>("/api/tracker/tasks"),
         api<{ categories: TrackerCategory[] }>("/api/tracker/categories").catch(() => null),
+        api<{ today: string; items: TodayItem[] }>("/api/tracker/today").catch(() => null),
       ]);
       setMe(d.me);
       setTasks(d.tasks);
       if (c) setCategories(c.categories);
+      if (td) {
+        setTodayItems(td.items);
+        setTodayDate(td.today);
+        setTodayReady(true);
+      }
       setLoadError(null);
     } catch (err) {
       if (!quiet) setLoadError(err instanceof Error ? err.message : "Could not load tasks");
@@ -156,6 +169,90 @@ export function TrackerApp() {
       /* ignore */
     }
   };
+
+  /* ── Today (each person's own list) ── */
+  const todayIds = useMemo(() => new Set(todayItems.map((i) => i.task_id)), [todayItems]);
+  const todayEntries = useMemo<TodayEntry[]>(() => {
+    const byId = new Map(tasks.map((t) => [t.id, t]));
+    return todayItems
+      .map((item) => ({ item, task: byId.get(item.task_id) }))
+      .filter((e): e is TodayEntry => !!e.task)
+      .sort((a, b) => a.item.position - b.item.position);
+  }, [todayItems, tasks]);
+  const todayLeft = todayEntries.filter((e) => e.task.status !== "done").length;
+  const todayCandidates = useMemo(
+    () =>
+      tasks
+        .filter((t) => t.status !== "done" && !todayIds.has(t.id) && (t.space === "shared" || t.owner_id === me?.id))
+        .sort((a, b) => TIMELINE_RANK[a.timeline] - TIMELINE_RANK[b.timeline]),
+    [tasks, todayIds, me]
+  );
+
+  /** A small sun flies from the card to the Today pill, so you see where it went. */
+  const flyToPill = (from?: HTMLElement | null) => {
+    const pill = pillRef.current;
+    if (!from || !pill || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const a = from.getBoundingClientRect();
+    const b = pill.getBoundingClientRect();
+    const dot = document.createElement("span");
+    dot.className = "td-fly";
+    dot.style.left = `${a.left + a.width / 2 - 14}px`;
+    dot.style.top = `${a.top + a.height / 2 - 14}px`;
+    document.body.appendChild(dot);
+    const dx = b.left + 30 - (a.left + a.width / 2);
+    const dy = b.top + b.height / 2 - (a.top + a.height / 2);
+    const anim = dot.animate(
+      [
+        { transform: "translate(0, 0) scale(1)", opacity: 1 },
+        { transform: `translate(${dx * 0.45}px, ${dy * 0.45 - 70}px) scale(1.15)`, opacity: 1, offset: 0.45 },
+        { transform: `translate(${dx}px, ${dy}px) scale(0.5)`, opacity: 0.2 },
+      ],
+      { duration: 620, easing: "cubic-bezier(0.32, 0.72, 0, 1)" }
+    );
+    anim.onfinish = () => {
+      dot.remove();
+      pill.animate([{ transform: "scale(1)" }, { transform: "scale(1.12)" }, { transform: "scale(1)" }], { duration: 360, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" });
+    };
+  };
+
+  const addToday = async (t: TrackerTask, from?: HTMLElement | null) => {
+    if (todayIds.has(t.id)) return;
+    const temp: TodayItem = { task_id: t.id, planned_on: todayDate || new Date().toISOString().slice(0, 10), position: Number.MAX_SAFE_INTEGER };
+    setTodayItems((list) => [...list, temp]);
+    flyToPill(from);
+    try {
+      const { item } = await api<{ item: TodayItem }>("/api/tracker/today", { method: "POST", body: JSON.stringify({ taskId: t.id }) });
+      setTodayItems((list) => list.map((i) => (i.task_id === t.id ? item : i)));
+    } catch (err) {
+      setTodayItems((list) => list.filter((i) => i.task_id !== t.id));
+      toast.error(err instanceof Error ? err.message : "Could not add to Today");
+    }
+  };
+
+  const removeToday = async (t: TrackerTask) => {
+    const before = todayItems;
+    setTodayItems((list) => list.filter((i) => i.task_id !== t.id));
+    try {
+      await api(`/api/tracker/today?taskId=${encodeURIComponent(t.id)}`, { method: "DELETE" });
+    } catch (err) {
+      setTodayItems(before);
+      toast.error(err instanceof Error ? err.message : "Could not remove from Today");
+    }
+  };
+
+  const reorderToday = async (ids: string[]) => {
+    const before = todayItems;
+    const pos = new Map(ids.map((id, i) => [id, i]));
+    setTodayItems((list) => list.map((i) => ({ ...i, position: pos.get(i.task_id) ?? i.position })));
+    try {
+      await api("/api/tracker/today", { method: "PATCH", body: JSON.stringify({ order: ids }) });
+    } catch (err) {
+      setTodayItems(before);
+      toast.error(err instanceof Error ? err.message : "Could not reorder");
+    }
+  };
+
+  const toggleDone = (t: TrackerTask) => update(t.id, { status: t.status === "done" ? "doing" : "done" }).catch(() => {});
 
   /* ── derived ── */
   const inSpace = useMemo(
@@ -236,6 +333,24 @@ export function TrackerApp() {
               {tl?.label}
             </span>
             <span className="tk-grow" />
+            {todayReady && (t.status !== "done" || todayIds.has(t.id)) && (
+              <button
+                type="button"
+                className={`tf-today ${todayIds.has(t.id) ? "is-on" : ""}`}
+                aria-pressed={todayIds.has(t.id)}
+                aria-label={todayIds.has(t.id) ? "Remove from Today" : "Add to Today"}
+                title={todayIds.has(t.id) ? "On your Today list — tap to remove" : "Add to Today"}
+                tabIndex={isFront ? 0 : -1}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (todayIds.has(t.id)) removeToday(t);
+                  else addToday(t, e.currentTarget);
+                }}
+              >
+                <IconSun size={14} />
+              </button>
+            )}
             {space === "shared" && t.owner_name && (
               <span className="tk-avatar tk-avatar--sm" title={`Added by ${t.owner_name}`} style={colourOf(t.owner_id)}>
                 {t.owner_name.slice(0, 1).toUpperCase()}
@@ -809,7 +924,12 @@ export function TrackerApp() {
                     focusId={fresh}
                     label={`${g.name} tasks`}
                   />
-                  <TaskRail items={g.list.slice(STACK_MAX)} focusId={fresh} onOpen={(t) => setSheet({ mode: "edit", task: t })} />
+                  <TaskRail
+                    items={g.list.slice(STACK_MAX)}
+                    focusId={fresh}
+                    onOpen={(t) => setSheet({ mode: "edit", task: t })}
+                    today={todayReady ? { ids: todayIds, add: addToday, remove: removeToday } : undefined}
+                  />
                 </div>
               </section>
             ))}
@@ -856,13 +976,46 @@ export function TrackerApp() {
             name={g.name}
             color={g.color}
             tasks={inSpace.filter((t) => catOf(t) === mapCat)}
-            escapeEnabled={!sheet && !mailView}
+            escapeEnabled={!sheet && !mailView && !todayOpen}
             onClose={() => setMapCat(null)}
             onOpenTask={(t) => setSheet({ mode: "edit", task: t })}
             onToggle={toggleMilestone}
           />
         );
       })()}
+
+      {todayReady && (
+        <>
+          <button
+            ref={pillRef}
+            type="button"
+            className={`td-pill ${todayOpen ? "is-hidden" : ""} ${todayEntries.length && !todayLeft ? "is-clear" : ""}`}
+            onClick={() => setTodayOpen(true)}
+            aria-label={`Open Today: ${todayLeft} left of ${todayEntries.length}`}
+          >
+            <span className="td-pill__sun" aria-hidden="true">
+              <IconSun size={16} />
+            </span>
+            Today
+            <span className="td-pill__count">
+              {todayEntries.length ? (todayLeft ? `${todayEntries.length - todayLeft}/${todayEntries.length}` : "All done") : "0"}
+            </span>
+          </button>
+          <TodaySheet
+            open={todayOpen}
+            today={todayDate}
+            entries={todayEntries}
+            candidates={todayCandidates}
+            categories={categories}
+            onClose={() => setTodayOpen(false)}
+            onToggleDone={toggleDone}
+            onRemove={removeToday}
+            onAdd={(t) => addToday(t)}
+            onOpenTask={(t) => setSheet({ mode: "edit", task: t })}
+            onReorder={reorderToday}
+          />
+        </>
+      )}
 
       {sheet && (
         <TaskSheet
