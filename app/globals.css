@@ -2081,99 +2081,6 @@ html, body { overflow-x: clip; }
 /* ============================================================
    Files — hero drop zone + frosted cards in the Notes card style
    ============================================================ */
-.hero--upload { padding-bottom: 4rem; }
-.hero-drop {
-  --hd-ease: cubic-bezier(0.32, 0.72, 0, 1);
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  width: min(620px, 100%);
-  margin: 0 auto;
-  padding: 1.15rem 1.15rem 1.15rem 1.25rem;
-  border-radius: 28px;
-  text-align: left;
-  cursor: pointer;
-  color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.5);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-  backdrop-filter: blur(28px) saturate(180%);
-  box-shadow:
-    inset 0 0 0 0.5px rgba(255, 255, 255, 0.7),
-    inset 0 1px 0 rgba(255, 255, 255, 0.8),
-    0 24px 60px -24px rgba(60, 20, 90, 0.35),
-    0 2px 8px rgba(0, 0, 0, 0.06);
-  transition: transform 300ms var(--hd-ease), box-shadow 300ms var(--hd-ease), background 200ms;
-}
-[data-theme="dark"] .hero-drop,
-:root:not([data-theme="light"]) .hero-drop {
-  background: rgba(30, 30, 34, 0.5);
-  box-shadow:
-    inset 0 0 0 0.5px rgba(255, 255, 255, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 24px 60px -24px rgba(0, 0, 0, 0.7);
-}
-.hero-drop::after {
-  content: "";
-  position: absolute;
-  inset: 7px;
-  border-radius: 22px;
-  border: 1.5px dashed color-mix(in srgb, var(--text-primary) 22%, transparent);
-  pointer-events: none;
-  transition: border-color 200ms, inset 300ms var(--hd-ease);
-}
-.hero-drop:hover { transform: translateY(-2px); }
-.hero-drop:active { transform: scale(0.985); transition-duration: 120ms; }
-.hero-drop:focus-visible { outline: 2px solid #0a84ff; outline-offset: 4px; }
-.hero-drop--active { transform: scale(1.025); }
-.hero-drop--active::after { border-color: #0a84ff; inset: 5px; }
-.hero-drop__icon {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 54px;
-  height: 54px;
-  border-radius: 17px;
-  color: #fff;
-  background: linear-gradient(135deg, #64d2ff, #0a84ff);
-  box-shadow: 0 10px 22px -10px rgba(10, 132, 255, 0.8);
-  transition: transform 300ms var(--hd-ease);
-}
-.hero-drop--active .hero-drop__icon { transform: translateY(-3px) scale(1.06); }
-.hero-drop__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.hero-drop__text strong { font-size: 1.1rem; font-weight: 650; letter-spacing: -0.02em; }
-.hero-drop__text > span { font-size: 0.85rem; color: var(--text-secondary); }
-.hero-drop__btn {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  height: 44px;
-  padding: 0 1.25rem;
-  border-radius: 999px;
-  background: var(--text-primary);
-  color: var(--bg);
-  font-size: 0.92rem;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  transition: opacity 160ms;
-}
-.hero-drop:hover .hero-drop__btn { opacity: 0.88; }
-.hero__browse {
-  display: inline-block;
-  margin-top: 1.1rem;
-  font-size: 0.92rem;
-  font-weight: 500;
-  color: var(--text-primary);
-  opacity: 0.7;
-  text-decoration: none;
-  transition: opacity 160ms;
-}
-.hero__browse:hover { opacity: 1; }
-@media (max-width: 560px) {
-  .hero-drop { flex-wrap: wrap; padding: 1.1rem; }
-  .hero-drop__btn { width: 100%; justify-content: center; }
-}
-
 /* A soft colour field behind the grid so the glass has something to frost */
 #files { position: relative; isolation: isolate; }
 #files::before {
@@ -2388,16 +2295,323 @@ html, body { overflow-x: clip; }
   .fc { border-radius: 26px; padding: 1.25rem 1.15rem 1rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .fc, .hero-drop { animation: none; transition: none; }
-  .fc:hover, .hero-drop:hover { transform: none; }
+  .fc { animation: none; transition: none; }
+  .fc:hover { transform: none; }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .fc, .hero-drop { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .fc { -webkit-backdrop-filter: none; backdrop-filter: none; }
   .fc { --fc-glass: #1c1c1e; }
   [data-theme="light"] .fc { --fc-glass: #fff; }
 }
-.hero-drop__lead--touch { display: none; }
-@media (hover: none) and (pointer: coarse) {
-  .hero-drop__lead { display: none; }
-  .hero-drop__lead--touch { display: block; }
+
+/* ============================================================
+   Files hero — one line, a clear Upload button, floating file cards
+   ============================================================ */
+.fhero {
+  --fh-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --fh-ink: #1d1d1f;
+  --fh-ink-2: rgba(60, 60, 67, 0.68);
+  --fh-face: linear-gradient(150deg, rgba(255, 255, 255, 0.97), rgba(250, 250, 252, 0.86));
+  --fh-line: rgba(60, 60, 67, 0.12);
+  --fh-bar: rgba(60, 60, 67, 0.13);
+  --fh-shadow: 0 46px 70px -34px rgba(40, 24, 110, 0.42), 0 10px 22px -12px rgba(0, 0, 0, 0.12);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  align-items: center;
+  gap: 2rem;
+  min-height: min(660px, calc(100svh - 110px));
+  padding: 2.5rem 0 3rem;
+  color: var(--fh-ink);
 }
+[data-theme="dark"] .fhero,
+:root:not([data-theme="light"]) .fhero {
+  --fh-ink: #f5f5f7;
+  --fh-ink-2: rgba(235, 235, 245, 0.62);
+  --fh-face: linear-gradient(150deg, rgba(52, 52, 58, 0.97), rgba(30, 30, 34, 0.92));
+  --fh-line: rgba(255, 255, 255, 0.1);
+  --fh-bar: rgba(255, 255, 255, 0.14);
+  --fh-shadow: 0 46px 70px -30px rgba(0, 0, 0, 0.85), 0 10px 22px -12px rgba(0, 0, 0, 0.5);
+}
+/* Airy full-bleed backdrop with soft colour, like light through frosted glass */
+.fhero::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: calc(var(--sp-8) * -1);
+  bottom: 0;
+  left: 50%;
+  width: 100vw;
+  transform: translateX(-50%);
+  background:
+    radial-gradient(38% 46% at 78% 30%, rgba(124, 196, 255, 0.34), transparent 70%),
+    radial-gradient(30% 40% at 96% 78%, rgba(255, 122, 26, 0.2), transparent 70%),
+    radial-gradient(34% 42% at 58% 88%, rgba(255, 106, 168, 0.2), transparent 70%),
+    radial-gradient(40% 50% at 8% 20%, rgba(108, 92, 231, 0.12), transparent 70%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 80%, transparent);
+          mask-image: linear-gradient(to bottom, #000 80%, transparent);
+}
+[data-theme="dark"] .fhero::before,
+:root:not([data-theme="light"]) .fhero::before { opacity: 0.7; }
+
+/* ── Copy ── */
+.fhero__copy { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: flex-start; }
+.fhero__copy > * { animation: fhUp 900ms var(--fh-ease) backwards; }
+.fhero__copy > :nth-child(2) { animation-delay: 80ms; }
+.fhero__copy > :nth-child(3) { animation-delay: 180ms; }
+.fhero__copy > :nth-child(4) { animation-delay: 300ms; }
+@keyframes fhUp { from { opacity: 0; transform: translateY(14px); filter: blur(6px); } }
+
+.fhero__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 12px 0 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fh-ink) 6%, transparent);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--fh-ink-2);
+}
+.fhero__eyebrow i { width: 8px; height: 8px; border-radius: 50%; background: linear-gradient(135deg, #64d2ff, #5e5ce6); box-shadow: 0 0 0 3px rgba(94, 92, 230, 0.15); }
+.fhero__title {
+  margin: 1.1rem 0 0;
+  max-width: 12ch;
+  font-size: clamp(2.6rem, 5.3vw, 4.7rem);
+  font-weight: 400;
+  line-height: 1.02;
+  letter-spacing: -0.05em;
+  color: var(--fh-ink);
+}
+.fhero__title b { font-weight: 750; }
+
+.fhero__actions { display: flex; flex-direction: column; align-items: flex-start; gap: 0.75rem; margin-top: 2rem; }
+.fhero__upload {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 58px;
+  padding: 0 1.75rem 0 1.4rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fh-ink);
+  color: color-mix(in srgb, var(--fh-ink) 0%, var(--bg));
+  font: 600 1.05rem/1 var(--font);
+  letter-spacing: -0.015em;
+  cursor: pointer;
+  box-shadow: 0 18px 34px -16px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.12);
+  transition: transform 220ms var(--fh-ease), box-shadow 220ms var(--fh-ease);
+}
+.fhero__upload svg { transition: transform 320ms var(--fh-ease); }
+.fhero__upload:hover { transform: translateY(-2px); box-shadow: 0 24px 40px -16px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.12); }
+.fhero__upload:hover svg { transform: translateY(-2px); }
+.fhero__upload:active { transform: scale(0.97); transition-duration: 100ms; }
+.fhero__upload:focus-visible { outline: 3px solid #0a84ff; outline-offset: 3px; }
+.fhero__hint { font-size: 0.9rem; color: var(--fh-ink-2); }
+
+.fhero__facts { display: flex; flex-wrap: wrap; gap: 1.6rem; margin: 2.6rem 0 0; padding: 0; list-style: none; }
+.fhero__facts li { display: flex; align-items: center; gap: 0.6rem; font-size: 11.5px; font-weight: 600; line-height: 1.25; letter-spacing: 0.05em; text-transform: uppercase; color: var(--fh-ink-2); }
+.fhero__facticon {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  color: var(--fh-ink);
+  background: color-mix(in srgb, var(--fh-ink) 6%, transparent);
+}
+
+/* ── Deck of floating cards ── */
+.fhero__stage {
+  position: relative;
+  height: clamp(400px, 46vw, 580px);
+  perspective: 1700px;
+  perspective-origin: 40% 40%;
+}
+.fdeck {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transform: rotateX(calc(var(--py, 0) * -5deg)) rotateY(calc(var(--px, 0) * 7deg));
+  transition: transform 1100ms var(--fh-ease);
+}
+.fcard {
+  --t: translateZ(calc((4 - var(--i)) * 28px)) rotateX(20deg) rotateY(-24deg) rotateZ(-13deg);
+  position: absolute;
+  z-index: calc(10 - var(--i));
+  width: clamp(200px, 21vw, 292px);
+  aspect-ratio: 1.5;
+  transform-style: preserve-3d;
+  transform: var(--t);
+  animation: fcardIn 1250ms var(--fh-ease) backwards;
+  animation-delay: calc(260ms + var(--i) * 110ms);
+}
+@keyframes fcardIn {
+  0% { opacity: 0; transform: translate3d(180px, 260px, -320px) rotateX(48deg) rotateY(-36deg) rotateZ(4deg); }
+  45% { opacity: 1; }
+  100% { transform: var(--t); }
+}
+.fcard__face {
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: 22px;
+  overflow: hidden;
+  background: var(--fh-face);
+  box-shadow: var(--fh-shadow), inset 0 0 0 0.5px var(--fh-line), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  transition: transform 500ms var(--fh-ease), box-shadow 500ms var(--fh-ease);
+}
+.fcard__face::after {
+  /* a sheen across the glass */
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(115deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 34%, rgba(255, 255, 255, 0) 70%, rgba(255, 255, 255, 0.18) 100%);
+  mix-blend-mode: soft-light;
+}
+.fcard:hover .fcard__face { transform: translateZ(36px) translateY(-8px); }
+
+.fcard--image { --c1: #6c5ce7; --c2: #ff6aa8; }
+.fcard--sheet { --c1: #34c759; --c2: #0f9d58; }
+.fcard--doc { --c1: #64a8ff; --c2: #2f5bea; }
+.fcard--slides { --c1: #ffc043; --c2: #ff7a1a; }
+.fcard--pdf { --c1: #ff7a7f; --c2: #e5243b; }
+
+.fcard__head { display: flex; align-items: center; gap: 10px; padding: 10px 14px 12px; }
+.fcard__badge {
+  flex: none;
+  min-width: 40px;
+  height: 26px;
+  padding: 0 7px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: linear-gradient(135deg, var(--c1), var(--c2));
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  box-shadow: 0 6px 12px -6px var(--c2);
+}
+.fcard__name { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fcard__name b { font-size: 13px; font-weight: 650; letter-spacing: -0.01em; color: var(--fh-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fcard__name small { font-size: 10.5px; color: var(--fh-ink-2); font-variant-numeric: tabular-nums; }
+.fcard__art { position: relative; flex: 1; min-height: 0; margin: 12px 12px 0; border-radius: 13px; overflow: hidden; }
+
+/* Sheet: a grid with a few highlighted cells and a tiny bar chart */
+.fa-sheet {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  grid-template-rows: repeat(4, 1fr);
+  gap: 2px;
+  padding: 2px;
+  background: color-mix(in srgb, var(--c1) 22%, transparent);
+}
+.fa-sheet span { border-radius: 3px; background: color-mix(in srgb, var(--fh-ink) 4%, rgba(255, 255, 255, 0.9)); }
+[data-theme="dark"] .fa-sheet span, :root:not([data-theme="light"]) .fa-sheet span { background: rgba(255, 255, 255, 0.06); }
+.fa-sheet span.is-head { background: color-mix(in srgb, var(--c1) 45%, transparent); }
+.fa-sheet span.is-hit { background: color-mix(in srgb, var(--c1) 30%, transparent); }
+.fa-sheet__chart { position: absolute; right: 10px; bottom: 8px; width: 38%; fill: var(--c2); filter: drop-shadow(0 4px 6px rgba(15, 157, 88, 0.35)); }
+
+/* Doc: heading, text lines, a pull-quote */
+.fa-doc, .fa-pdf {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px 14px;
+  background: color-mix(in srgb, var(--fh-ink) 3%, transparent);
+}
+.fa-doc span, .fa-pdf span { height: 6px; border-radius: 3px; background: var(--fh-bar); }
+.fa-doc span.is-short, .fa-pdf span.is-short { width: 58%; }
+.fa-doc span.is-mid { width: 78%; }
+.fa-doc__h, .fa-pdf__h { width: 56%; height: 10px !important; background: linear-gradient(90deg, var(--c1), var(--c2)) !important; }
+.fa-doc__quote { height: 16px !important; margin: 2px 0; border-left: 3px solid var(--c2); border-radius: 2px 6px 6px 2px !important; background: color-mix(in srgb, var(--c1) 22%, transparent) !important; }
+.fa-pdf__sign { width: 46%; margin-top: auto; fill: none; stroke: #2f5bea; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Slides: a 16:9 slide with a donut, plus a strip of thumbnails */
+.fa-slides { position: absolute; inset: 0; display: flex; gap: 6px; }
+.fa-slides__main {
+  position: relative;
+  flex: 1;
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: linear-gradient(135deg, var(--c1), var(--c2));
+  overflow: hidden;
+}
+.fa-slides__title { width: 62%; height: 10px; border-radius: 4px; background: rgba(255, 255, 255, 0.95); }
+.fa-slides__sub { width: 40%; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.6); }
+.fa-slides__donut { position: absolute; right: 10px; bottom: 8px; width: 42%; max-width: 70px; transform: rotate(-90deg); }
+.fa-slides__donut circle { fill: none; stroke-width: 7; }
+.fa-slides__donut circle:first-child { stroke: rgba(255, 255, 255, 0.35); }
+.fa-slides__donut circle:last-child { stroke: #fff; stroke-dasharray: 64 100; stroke-linecap: round; }
+.fa-slides__strip { width: 22%; display: flex; flex-direction: column; gap: 5px; }
+.fa-slides__strip span { flex: 1; border-radius: 6px; background: color-mix(in srgb, var(--c1) 26%, transparent); }
+.fa-slides__strip span.is-on { background: linear-gradient(135deg, var(--c1), var(--c2)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--c2) 40%, transparent); }
+
+.fa-image { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+/* ── Drop anywhere on the hero ── */
+.fhero__droptip {
+  position: absolute;
+  inset: 0.5rem;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  border-radius: 32px;
+  border: 2px dashed #0a84ff;
+  background: rgba(10, 132, 255, 0.08);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms;
+}
+.fhero__droptip span { padding: 12px 22px; border-radius: 999px; background: #0a84ff; color: #fff; font-weight: 600; box-shadow: 0 16px 30px -12px rgba(10, 132, 255, 0.7); }
+.fhero--drop .fhero__droptip { opacity: 1; }
+.fhero--drop .fdeck { transform: translateZ(40px) rotateX(-4deg); }
+
+@media (max-width: 900px) {
+  .fhero { grid-template-columns: 1fr; gap: 0.5rem; min-height: 0; padding: 1.5rem 0 1rem; }
+  .fhero__title { max-width: 14ch; }
+  .fhero__actions { margin-top: 1.5rem; }
+  .fhero__facts { margin-top: 1.75rem; gap: 1.1rem; }
+  .fhero__stage { height: clamp(300px, 78vw, 440px); margin: 0 -0.5rem; }
+  .fcard { width: clamp(150px, 42vw, 250px); }
+}
+@media (max-width: 480px) {
+  .fhero__title { font-size: clamp(2rem, 10vw, 2.6rem); max-width: none; }
+  .fhero__title b { display: block; }
+  .fhero__stage { margin-top: 2.25rem; height: 330px; }
+  .fcard { width: 54vw; }
+  .fcard__head { gap: 7px; padding: 7px 10px 9px; }
+  .fcard__badge { min-width: 32px; height: 22px; font-size: 8.5px; border-radius: 7px; }
+  .fcard__name b { font-size: 11px; }
+  .fcard__name small { font-size: 9.5px; }
+  .fcard__art { margin: 9px 9px 0; border-radius: 10px; }
+  .fcard__face { border-radius: 18px; }
+  .fhero__facts li span { font-size: 10.5px; }
+  .fhero__facticon { width: 34px; height: 34px; }
+  .fhero__upload { width: 100%; justify-content: center; }
+  .fhero__actions { align-self: stretch; align-items: stretch; }
+  .fhero__hint { text-align: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fhero__copy > * { animation: fhFade 400ms ease backwards; }
+  .fcard { animation: fhFade 500ms ease backwards; animation-delay: calc(var(--i) * 60ms); }
+  .fdeck, .fcard__face { transition: none; }
+  .fcard:hover .fcard__face { transform: none; }
+}
+@keyframes fhFade { from { opacity: 0; } }
