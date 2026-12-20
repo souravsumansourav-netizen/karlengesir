@@ -297,6 +297,24 @@ export function DocPage({ source }: { source: DocSource }) {
     [source]
   );
 
+  /* ── Download as Word ── */
+  const [exporting, setExporting] = useState(false);
+  const downloadDoc = useCallback(async () => {
+    if (exporting) return;
+    setExporting(true);
+    setPanel(null);
+    try {
+      const { downloadDocx } = await import("@/lib/docs/toDocx");
+      const name = await downloadDocx({ title, icon, blocks: contentRef.current, resolveUrl: resolveFileUrl });
+      toast.success(`Downloaded ${name}`);
+    } catch (e) {
+      console.error(e);
+      toast.error("Couldn’t create the Word file. Please try again.");
+    } finally {
+      setExporting(false);
+    }
+  }, [exporting, title, icon, resolveFileUrl]);
+
   if (loadError) {
     return (
       <div className="dk-shell">
@@ -350,6 +368,12 @@ export function DocPage({ source }: { source: DocSource }) {
           </span>
         )}
         {!isOwner && doc && editable && <span className="dk-pill">Anyone with this link can edit</span>}
+        {!isOwner && doc && (
+          <button type="button" className="dk-btn" onClick={downloadDoc} disabled={exporting} aria-label="Download as Word document">
+            <DownloadGlyph />
+            {exporting ? "Preparing…" : "Download"}
+          </button>
+        )}
         {isOwner && doc && (
           <>
             <div className="dk-popwrap">
@@ -438,7 +462,7 @@ export function DocPage({ source }: { source: DocSource }) {
                   <circle cx="19" cy="12" r="1.8" />
                 </svg>
               </button>
-              {panel === "menu" && <DeleteMenu onDelete={remove} />}
+              {panel === "menu" && <DeleteMenu onDelete={remove} onDownload={downloadDoc} exporting={exporting} />}
             </div>
           </>
         )}
@@ -641,7 +665,15 @@ function CoverPicker({ value, onPick }: { value: string | null; onPick: (c: stri
   );
 }
 
-function DeleteMenu({ onDelete }: { onDelete: () => void }) {
+function DownloadGlyph() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 4v11M7 10.5 12 15.5l5-5M5 19.5h14" />
+    </svg>
+  );
+}
+
+function DeleteMenu({ onDelete, onDownload, exporting }: { onDelete: () => void; onDownload: () => void; exporting: boolean }) {
   const [sure, setSure] = useState(false);
   return (
     <div className="dk-pop dk-menu" role="menu">
@@ -658,9 +690,16 @@ function DeleteMenu({ onDelete }: { onDelete: () => void }) {
           </div>
         </>
       ) : (
-        <button type="button" role="menuitem" className="dk-menu__item dk-menu__item--danger" onClick={() => setSure(true)}>
-          Delete doc
-        </button>
+        <>
+          <button type="button" role="menuitem" className="dk-menu__item" onClick={onDownload} disabled={exporting}>
+            <DownloadGlyph />
+            {exporting ? "Preparing…" : "Download as Word (.docx)"}
+          </button>
+          <div className="dk-menu__sep" role="separator" />
+          <button type="button" role="menuitem" className="dk-menu__item dk-menu__item--danger" onClick={() => setSure(true)}>
+            Delete doc
+          </button>
+        </>
       )}
     </div>
   );

@@ -319,6 +319,11 @@
   cursor: pointer;
 }
 .dk-menu__item:hover { background: var(--dk-fill); }
+.dk-menu__item { display: flex; align-items: center; gap: 10px; }
+.dk-menu__item svg { flex: none; color: var(--dk-ink-2); }
+.dk-menu__item:disabled { opacity: 0.55; cursor: progress; }
+.dk-menu__sep { height: 1px; margin: 5px 8px; background: var(--dk-line, rgba(127, 127, 127, 0.18)); }
+.dk-btn:disabled { opacity: 0.6; cursor: progress; }
 .dk-menu__item--danger { color: var(--dk-red); }
 .dk-menu__note { margin: 6px 8px 10px; font-size: 13px; line-height: 1.4; color: var(--dk-ink-2); }
 .dk-menu__row { display: flex; justify-content: flex-end; gap: 6px; padding: 0 4px 4px; }
