@@ -40,6 +40,17 @@ import {
   IconSearch,
   IconSun,
   IconTracker,
+  IconSidebar,
+  IconSort,
+  IconStack,
+  IconList,
+  IconChevron,
+  IconFolder,
+  IconAlert,
+  IconInbox,
+  IconCalendarAlert,
+  IconDoneCircle,
+  IconMilestones,
 } from "./icons";
 
 const TIMELINE_RANK: Record<TaskTimeline, number> = { immediate: 0, short: 1, long: 2 };
@@ -72,7 +83,24 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
-function sortTasks(list: TrackerTask[], status: TaskStatus): TrackerTask[] {
+type SortBy = "priority" | "due" | "newest";
+type ViewMode = "stack" | "list";
+type DueFilter = "overdue" | "week" | null;
+const SORTS: { key: SortBy; label: string }[] = [
+  { key: "priority", label: "Priority" },
+  { key: "due", label: "Due date" },
+  { key: "newest", label: "Newest first" },
+];
+const VIEWS: { key: ViewMode; label: string }[] = [
+  { key: "stack", label: "Stacked cards" },
+  { key: "list", label: "List" },
+];
+
+function sortTasks(list: TrackerTask[], status: TaskStatus, by: SortBy = "priority"): TrackerTask[] {
+  if (by === "due") {
+    return [...list].sort((a, b) => (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999") || b.created_at.localeCompare(a.created_at));
+  }
+  if (by === "newest") return [...list].sort((a, b) => b.created_at.localeCompare(a.created_at));
   if (status === "done") {
     return [...list].sort((a, b) => (b.completed_at || b.updated_at).localeCompare(a.completed_at || a.updated_at));
   }
@@ -112,6 +140,12 @@ export function TrackerApp() {
   const [todayDate, setTodayDate] = useState("");
   const [todayOpen, setTodayOpen] = useState(false);
   const [todayReady, setTodayReady] = useState(false);
+  const [dueFilter, setDueFilter] = useState<DueFilter>(null);
+  const [sortBy, setSortBy] = useState<SortBy>("priority");
+  const [view, setView] = useState<ViewMode>("stack");
+  const [menu, setMenu] = useState<"sort" | "view" | null>(null);
+  const [collapsed, setCollapsed] = useState<Partial<Record<TaskTimeline, boolean>>>({});
+  const [navOpen, setNavOpen] = useState(false);
   const pillRef = useRef<HTMLButtonElement>(null);
   const emailInput = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
@@ -144,6 +178,10 @@ export function TrackerApp() {
     try {
       const saved = localStorage.getItem("tk-space");
       if (saved === "shared" || saved === "private") setSpace(saved);
+      const v = localStorage.getItem("tk-view");
+      if (v === "stack" || v === "list") setView(v);
+      const so = localStorage.getItem("tk-sort");
+      if (so === "priority" || so === "due" || so === "newest") setSortBy(so);
     } catch {
       /* ignore */
     }
@@ -160,9 +198,18 @@ export function TrackerApp() {
     };
   }, [load]);
 
+  const remember = (key: string, value: string) => {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      /* ignore */
+    }
+  };
+
   const chooseSpace = (s: TaskSpace) => {
     setSpace(s);
     setCatFilter(null);
+    setDueFilter(null);
     try {
       localStorage.setItem("tk-space", s);
     } catch {
@@ -265,9 +312,15 @@ export function TrackerApp() {
       (t) =>
         (!timelineFilter || t.timeline === timelineFilter) &&
         (!typeFilter || t.type === typeFilter) &&
+        (!dueFilter ||
+          (t.status !== "done" &&
+            !!t.due_date &&
+            (dueFilter === "overdue"
+              ? daysFromToday(t.due_date) < 0
+              : daysFromToday(t.due_date) >= 0 && daysFromToday(t.due_date) <= 7))) &&
         (!q || t.title.toLowerCase().includes(q) || t.description.toLowerCase().includes(q))
     );
-  }, [inSpace, timelineFilter, typeFilter, query]);
+  }, [inSpace, timelineFilter, typeFilter, dueFilter, query]);
 
   /** Categories usable in this space: built-ins plus ones added here. */
   const spaceCats = useMemo(() => categories.filter((c) => c.space === "both" || c.space === space), [categories, space]);
@@ -288,16 +341,18 @@ export function TrackerApp() {
     return list.filter((t) => Date.parse(t.completed_at || t.updated_at) >= cutoff);
   }, [visible, tab, showOlder]);
   const hiddenOlder = tab === "done" && !showOlder ? visible.filter((t) => t.status === "done").length - inTab.length : 0;
+  /** Sections by timeline (Immediate → Short-term → Long-term), within the picked category if any. */
   const sections = useMemo(() => {
-    const groups = [
-      ...spaceCats.map((c) => ({ id: c.id, name: c.name, color: c.color, cat: c as TrackerCategory | null })),
-      { id: "none", name: "Uncategorised", color: "#8e8e93", cat: null },
-    ];
-    return groups
-      .filter((g) => !catFilter || g.id === catFilter)
-      .map((g) => ({ ...g, list: sortTasks(inTab.filter((t) => catOf(t) === g.id), tab) }))
-      .filter((g) => g.list.length > 0);
-  }, [spaceCats, inTab, catFilter, catOf, tab]);
+    const inCat = inTab.filter((t) => !catFilter || catOf(t) === catFilter);
+    return TIMELINES.map((tl) => ({
+      id: tl.key,
+      name: tl.label,
+      hint: tl.hint,
+      list: sortTasks(inCat.filter((t) => t.timeline === tl.key), tab, sortBy),
+    })).filter((g) => g.list.length > 0);
+  }, [inTab, catFilter, catOf, tab, sortBy]);
+  const shownCount = sections.reduce((a, g) => a + g.list.length, 0);
+  const catInfo = (id: string) => (id === "none" ? { name: "Uncategorised", color: "#8e8e93" } : spaceCats.find((c) => c.id === id));
 
   const people = useMemo(() => [...new Set(tasks.map((t) => t.owner_id).concat(me ? [me.id] : []))].sort(), [tasks, me]);
   const colourOf = (id: string) => avatarStyle(people.indexOf(id));
@@ -411,13 +466,122 @@ export function TrackerApp() {
     );
   };
 
-  const open = inSpace.filter((t) => t.status !== "done");
-  const stats = {
-    now: open.filter((t) => t.timeline === "immediate").length,
-    overdue: open.filter((t) => t.due_date && daysFromToday(t.due_date) < 0).length,
-    week: open.filter((t) => t.due_date && daysFromToday(t.due_date) >= 0 && daysFromToday(t.due_date) <= 7).length,
-    done: inSpace.length - open.length,
+  /** List view: one frosted row per task, tinted with the card's colour. */
+  const renderRow = (t: TrackerTask, ri: number) => {
+    const d = t.due_date ? daysFromToday(t.due_date) : null;
+    const overdue = t.status !== "done" && d !== null && d < 0;
+    const soon = t.status !== "done" && d !== null && d >= 0 && d <= 1;
+    const g = gradientOf(t);
+    const doneMs = t.milestones?.filter((m) => m.done).length ?? 0;
+    const cat = !catFilter ? catInfo(catOf(t)) : null;
+    const onToday = todayIds.has(t.id);
+    const open = () => setSheet({ mode: "edit", task: t });
+    return (
+      <div
+        key={t.id}
+        className={`tl-row ${t.status === "done" ? "is-done" : ""} ${fresh === t.id ? "is-fresh" : ""}`}
+        style={{ ["--g-from" as string]: g.from, ["--g-to" as string]: g.to, ["--ri" as string]: Math.min(ri, 10) }}
+        role="button"
+        tabIndex={0}
+        aria-label={`${t.title}. Open`}
+        onClick={open}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget) return;
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            open();
+          }
+        }}
+      >
+        <button
+          type="button"
+          className={`tk-check ${t.status === "done" ? "is-on" : ""}`}
+          aria-label={t.status === "done" ? "Mark not done" : "Mark done"}
+          onClick={(e) => {
+            e.stopPropagation();
+            update(t.id, { status: t.status === "done" ? "doing" : "done" }).catch(() => {});
+          }}
+        >
+          <IconCheck size={13} />
+        </button>
+        <div className="tl-row__text">
+          <b>{t.title}</b>
+          {t.description && <small>{t.description}</small>}
+        </div>
+        <div className="tl-row__meta">
+          {cat && (
+            <span className="tl-tag tl-tag--cat" style={{ ["--cat" as string]: cat.color }}>
+              <span className="tl-tag__dot" />
+              {cat.name}
+            </span>
+          )}
+          <span className="tl-tag">{typeLabel(t.type)}</span>
+          {t.due_date && (
+            <span className={`tl-tag tl-tag--due ${overdue ? "is-overdue" : soon ? "is-soon" : ""}`}>
+              {overdue ? <IconAlert size={12} /> : <IconCalendar size={12} />}
+              {overdue ? `Overdue · ${-d!} ${-d! === 1 ? "day" : "days"}` : friendlyDate(t.due_date)}
+            </span>
+          )}
+          {!!t.milestones?.length && (
+            <span className="tl-tag tl-tag--plain" title="Milestones done">
+              <IconMilestones />
+              {doneMs}/{t.milestones.length}
+            </span>
+          )}
+          {t.has_email && (
+            <button
+              type="button"
+              className="tl-icon"
+              title={t.email_from ? `Open email from ${t.email_from}` : "Open the original email"}
+              aria-label="Open the original email"
+              onClick={(e) => {
+                e.stopPropagation();
+                setMailView({ kind: "task", taskId: t.id, name: t.email_name || "email.eml" });
+              }}
+            >
+              <IconMail size={14} />
+            </button>
+          )}
+          {todayReady && (t.status !== "done" || onToday) && (
+            <button
+              type="button"
+              className={`tf-today tl-today ${onToday ? "is-on" : ""}`}
+              aria-pressed={onToday}
+              aria-label={onToday ? "Remove from Today" : "Add to Today"}
+              title={onToday ? "On your Today list — tap to remove" : "Add to Today"}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (onToday) removeToday(t);
+                else addToday(t, e.currentTarget);
+              }}
+            >
+              <IconSun size={14} />
+            </button>
+          )}
+          {space === "shared" && t.owner_name && (
+            <span className="tk-avatar tk-avatar--sm" title={`Added by ${t.owner_name}`} style={colourOf(t.owner_id)}>
+              {t.owner_name.slice(0, 1).toUpperCase()}
+            </span>
+          )}
+        </div>
+      </div>
+    );
   };
+
+  const statsOf = (list: TrackerTask[]) => {
+    const o = list.filter((t) => t.status !== "done");
+    return {
+      now: o.filter((t) => t.timeline === "immediate").length,
+      overdue: o.filter((t) => t.due_date && daysFromToday(t.due_date) < 0).length,
+      week: o.filter((t) => t.due_date && daysFromToday(t.due_date) >= 0 && daysFromToday(t.due_date) <= 7).length,
+      done: list.length - o.length,
+    };
+  };
+  const open = inSpace.filter((t) => t.status !== "done");
+  /** Sidebar counts: the whole space. */
+  const stats = statsOf(inSpace);
+  /** Summary chips: the picked category, or the whole space. */
+  const scoped = catFilter ? statsOf(inSpace.filter((t) => catOf(t) === catFilter)) : stats;
   const counts = (key: TaskTimeline) => open.filter((t) => t.timeline === key).length;
 
   /* ── actions ── */
@@ -544,7 +708,14 @@ export function TrackerApp() {
   /* ── keyboard: N = new task, / = search ── */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (sheet || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (sheet) return;
+      if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) {
+        e.preventDefault();
+        setNavOpen(true);
+        document.getElementById("tk-search")?.focus();
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const el = e.target as HTMLElement;
       if (el.closest("input, textarea, select, [contenteditable]")) return;
       if (e.key === "n" || e.key === "N") {
@@ -560,11 +731,19 @@ export function TrackerApp() {
   });
 
   useEffect(() => {
-    if (!appsOpen) return;
-    const close = () => setAppsOpen(false);
+    if (!appsOpen && !menu) return;
+    const close = () => {
+      setAppsOpen(false);
+      setMenu(null);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
     window.addEventListener("click", close);
-    return () => window.removeEventListener("click", close);
-  }, [appsOpen]);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [appsOpen, menu]);
 
   /* ── drag & drop: cards between columns, .eml files onto the board ── */
   const isFileDrag = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
@@ -642,9 +821,43 @@ export function TrackerApp() {
 
   const filtersOn = !!(timelineFilter || typeFilter || query);
 
+  /** Sidebar / summary focus: one filter at a time, across all categories. */
+  const focusOn = (key: "immediate" | "overdue" | "week" | "all" | "done", keepCategory = false) => {
+    if (!keepCategory) setCatFilter(null);
+    setShowOlder(false);
+    setNavOpen(false);
+    if (key === "done") {
+      setDueFilter(null);
+      setTimelineFilter(null);
+      setTab("done");
+      return;
+    }
+    setTab((t) => (t === "done" ? "todo" : t));
+    setDueFilter(key === "overdue" || key === "week" ? key : null);
+    setTimelineFilter(key === "immediate" ? "immediate" : null);
+  };
+  const pickCategory = (id: string) => {
+    setCatFilter(id);
+    setDueFilter(null);
+    setTimelineFilter(null);
+    setShowOlder(false);
+    setNavOpen(false);
+  };
+  const heading = catFilter
+    ? catInfo(catFilter)?.name ?? "Category"
+    : dueFilter === "overdue"
+      ? "Overdue"
+      : dueFilter === "week"
+        ? "Due in 7 days"
+        : timelineFilter === "immediate"
+          ? "Need attention now"
+          : tab === "done"
+            ? "Done"
+            : "All tasks";
+
   return (
     <div
-      className="tk-app"
+      className="tk-app tk-app--split"
       onDragEnter={(e) => {
         if (!isFileDrag(e)) return;
         dragDepth.current += 1;
@@ -666,12 +879,18 @@ export function TrackerApp() {
         if (files.length > 1) toast("One email at a time — imported the first.", { icon: "✉️" });
       }}
     >
-      {/* ── Top bar ── */}
-      <header className="tk-top">
-        <Link href="/tracker" className="tk-brand">
-          <span className="tk-brand__mark"><IconTracker size={18} /></span>
-          <span>Tracker</span>
-        </Link>
+      {/* ── Sidebar: spaces, search, focus, categories ── */}
+      <div className={`tk-navscrim ${navOpen ? "is-open" : ""}`} onClick={() => setNavOpen(false)} aria-hidden="true" />
+      <aside className={`tk-side ${navOpen ? "is-open" : ""}`} aria-label="Tracker navigation">
+        <div className="tk-side__brand">
+          <Link href="/tracker" className="tk-brand">
+            <span className="tk-brand__mark"><IconTracker size={18} /></span>
+            <span>Tracker</span>
+          </Link>
+          <button type="button" className="tk-iconbtn tk-side__close" onClick={() => setNavOpen(false)} aria-label="Close sidebar">
+            <IconSidebar />
+          </button>
+        </div>
 
         <div className="tk-spaces" role="tablist" aria-label="Space">
           {(["shared", "private"] as const).map((s) => (
@@ -689,8 +908,108 @@ export function TrackerApp() {
           ))}
         </div>
 
-        <div className="tk-top__right">
-          <button type="button" className="tk-iconbtn" onClick={toggle} aria-label="Toggle theme">
+        <label className="tk-search">
+          <IconSearch />
+          <input id="tk-search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search tasks…" aria-label="Search tasks" />
+          <kbd>⌘K</kbd>
+        </label>
+
+        <nav className="tk-side__scroll">
+          <p className="tk-side__label">Focus</p>
+          {todayReady && (
+            <button type="button" className="tk-nav" onClick={() => { setTodayOpen(true); setNavOpen(false); }}>
+              <span className="tk-nav__ico tk-nav__ico--sun"><IconSun size={16} /></span>
+              <span className="tk-nav__name">Today</span>
+              <span className="tk-nav__n">{todayEntries.length ? `${todayEntries.length - todayLeft}/${todayEntries.length}` : 0}</span>
+            </button>
+          )}
+          {([
+            { key: "immediate", label: "Immediate", icon: <IconAlert size={16} />, n: stats.now, cls: "tk-nav__ico--now", on: timelineFilter === "immediate" && !catFilter && !dueFilter && tab !== "done" },
+            { key: "overdue", label: "Overdue", icon: <IconCalendarAlert size={16} />, n: stats.overdue, cls: "tk-nav__ico--late", on: dueFilter === "overdue" && !catFilter },
+            { key: "all", label: "All tasks", icon: <IconInbox size={16} />, n: inSpace.length, cls: "", on: !catFilter && !dueFilter && !timelineFilter && tab !== "done" },
+            { key: "done", label: "Done", icon: <IconDoneCircle size={16} />, n: stats.done, cls: "tk-nav__ico--done", on: tab === "done" && !catFilter && !dueFilter && !timelineFilter },
+          ] as const).map((f) => (
+            <button
+              key={f.key}
+              type="button"
+              className={`tk-nav ${f.on ? "is-active" : ""}`}
+              aria-current={f.on ? "page" : undefined}
+              onClick={() => focusOn(f.key)}
+            >
+              <span className={`tk-nav__ico ${f.cls}`}>{f.icon}</span>
+              <span className="tk-nav__name">{f.label}</span>
+              <span className={`tk-nav__n ${f.key === "overdue" && f.n ? "is-alert" : ""}`}>{f.n}</span>
+            </button>
+          ))}
+
+          <p className="tk-side__label">Categories</p>
+          {[...spaceCats, ...(inSpace.some((t) => catOf(t) === "none") ? [{ id: "none", name: "Uncategorised", color: "#8e8e93", editable: false } as TrackerCategory] : [])].map((c) => {
+            const n = inSpace.filter((t) => t.status !== "done" && catOf(t) === c.id).length;
+            const on = catFilter === c.id;
+            return (
+              <div key={c.id} className={`tk-navrow tk-pop ${on ? "is-active" : ""}`} style={{ ["--cat" as string]: c.color }}>
+                <button
+                  type="button"
+                  className={`tk-nav ${on ? "is-active" : ""}`}
+                  aria-current={on ? "page" : undefined}
+                  onClick={() => pickCategory(c.id)}
+                >
+                  <span className="tk-nav__ico tk-nav__ico--cat"><IconFolder size={17} /></span>
+                  <span className="tk-nav__name">{c.name}</span>
+                  <span className="tk-nav__n">{on ? `${n} ${n === 1 ? "task" : "tasks"}` : n}</span>
+                </button>
+                {c.editable && (
+                  <button
+                    type="button"
+                    className="tk-nav__edit"
+                    aria-label={`Edit ${c.name}`}
+                    aria-expanded={catEditor?.id === c.id}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCatEditor((v) => (v?.id === c.id ? null : { id: c.id }));
+                    }}
+                  >
+                    <IconPencil size={13} />
+                  </button>
+                )}
+                {catEditor?.id === c.id && (
+                  <CategoryEditor
+                    category={c}
+                    onSave={(v) => saveCategory(c.id, v)}
+                    onDelete={() => deleteCategory(c.id)}
+                    onClose={() => setCatEditor(null)}
+                  />
+                )}
+              </div>
+            );
+          })}
+          <div className="tk-pop">
+            <button
+              type="button"
+              className="tk-nav tk-nav--new"
+              aria-expanded={catEditor?.id === null}
+              onClick={(e) => {
+                e.stopPropagation();
+                setCatEditor((v) => (v && v.id === null ? null : { id: null }));
+              }}
+            >
+              <span className="tk-nav__ico"><IconPlus size={15} /></span>
+              <span className="tk-nav__name">New category</span>
+            </button>
+            {catEditor && catEditor.id === null && (
+              <CategoryEditor onSave={(v) => saveCategory(null, v)} onClose={() => setCatEditor(null)} />
+            )}
+          </div>
+        </nav>
+
+        <footer className="tk-side__foot">
+          {me && (
+            <span className="tk-avatar" title={me.name} style={colourOf(me.id)}>
+              {me.name.slice(0, 1).toUpperCase()}
+            </span>
+          )}
+          <span className="tk-side__me">{me?.name}</span>
+          <button type="button" className="tk-iconbtn" onClick={toggle} aria-label="Toggle theme" title="Light / dark">
             {theme === "dark" ? <IconSun /> : <IconMoon />}
           </button>
           <div className="tk-pop">
@@ -701,13 +1020,14 @@ export function TrackerApp() {
               aria-expanded={appsOpen}
               onClick={(e) => {
                 e.stopPropagation();
+                setMenu(null);
                 setAppsOpen((v) => !v);
               }}
             >
               <IconApps />
             </button>
             {appsOpen && (
-              <div className="tk-menu" role="menu">
+              <div className="tk-menu tk-menu--up" role="menu">
                 <Link href="/" role="menuitem">📁 Files</Link>
                 <Link href="/board" role="menuitem">🗒️ Notes Board</Link>
                 <Link href="/docs" role="menuitem">📄 Docs</Link>
@@ -716,29 +1036,111 @@ export function TrackerApp() {
               </div>
             )}
           </div>
-          {me && (
-            <span className="tk-avatar" title={me.name} style={colourOf(me.id)}>
-              {me.name.slice(0, 1).toUpperCase()}
-            </span>
-          )}
-        </div>
-      </header>
+        </footer>
+      </aside>
 
       <main className="tk-main">
-        {/* ── Page head ── */}
+        {/* ── Header ── */}
         <section className="tk-head">
-          <div>
-            <h1 className="tk-h1">{space === "shared" ? "Shared" : "Private"}</h1>
+          <button type="button" className="tk-iconbtn tk-head__menu" onClick={() => setNavOpen(true)} aria-label="Open sidebar">
+            <IconSidebar />
+          </button>
+          <div className="tk-head__title" key={heading}>
+            <h1 className="tk-h1">
+              {catFilter && <span className="tk-h1__cat" style={{ ["--cat" as string]: catInfo(catFilter)?.color }} aria-hidden="true" />}
+              {heading}
+            </h1>
             <p className="tk-sub">
-              {space === "shared" ? "Everyone with full access sees these." : "Only you can see these."}
+              {shownCount} {shownCount === 1 ? "task" : "tasks"}
+              {catFilter && (dueFilter || timelineFilter === "immediate")
+                ? ` · ${dueFilter === "overdue" ? "Overdue" : dueFilter === "week" ? "Due in 7 days" : "Need attention now"}`
+                : ""}{" "}
+              · {space === "shared" ? "Shared" : "Private"}
             </p>
           </div>
           <div className="tk-head__actions">
-            <button type="button" className="tk-btn tk-btn--secondary" onClick={() => emailInput.current?.click()}>
-              <IconMail size={16} /> Import email
+            <button type="button" className="tk-tool" onClick={() => emailInput.current?.click()} title="Import an Outlook email (.eml)" aria-label="Import email">
+              <IconMail size={16} />
             </button>
-            <button type="button" className="tk-btn tk-btn--primary" onClick={() => setSheet({ mode: "create", draft: blankDraft() })}>
-              <IconPlus size={16} /> New task
+            {catFilter && (
+              <button type="button" className="tk-tool" style={{ ["--cat" as string]: catInfo(catFilter)?.color }} onClick={() => setMapCat(catFilter)}>
+                <IconMap /> <span>View map</span>
+              </button>
+            )}
+            <div className="tk-pop">
+              <button
+                type="button"
+                className={`tk-tool ${menu === "sort" ? "is-open" : ""}`}
+                aria-haspopup="menu"
+                aria-expanded={menu === "sort"}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setAppsOpen(false);
+                  setMenu((m) => (m === "sort" ? null : "sort"));
+                }}
+              >
+                <IconSort /> <span>Sort</span>
+              </button>
+              {menu === "sort" && (
+                <div className="tk-choice" role="menu" onClick={(e) => e.stopPropagation()}>
+                  {SORTS.map((o) => (
+                    <button
+                      key={o.key}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={sortBy === o.key}
+                      onClick={() => {
+                        setSortBy(o.key);
+                        remember("tk-sort", o.key);
+                        setMenu(null);
+                      }}
+                    >
+                      {o.label}
+                      {sortBy === o.key && <IconCheck size={14} />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="tk-pop">
+              <button
+                type="button"
+                className={`tk-tool ${menu === "view" ? "is-open" : ""}`}
+                aria-haspopup="menu"
+                aria-expanded={menu === "view"}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setAppsOpen(false);
+                  setMenu((m) => (m === "view" ? null : "view"));
+                }}
+              >
+                {view === "stack" ? <IconStack /> : <IconList />}
+                <span>View: {view === "stack" ? "Stacked cards" : "List"}</span>
+              </button>
+              {menu === "view" && (
+                <div className="tk-choice" role="menu" onClick={(e) => e.stopPropagation()}>
+                  {VIEWS.map((o) => (
+                    <button
+                      key={o.key}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={view === o.key}
+                      onClick={() => {
+                        setView(o.key);
+                        remember("tk-view", o.key);
+                        setMenu(null);
+                      }}
+                    >
+                      {o.key === "stack" ? <IconStack /> : <IconList />}
+                      {o.label}
+                      {view === o.key && <IconCheck size={14} />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <button type="button" className="tk-btn tk-btn--primary tk-btn--new" onClick={() => setSheet({ mode: "create", draft: blankDraft() })}>
+              <IconPlus size={16} /> <span>New task</span>
             </button>
             <input
               ref={emailInput}
@@ -754,29 +1156,33 @@ export function TrackerApp() {
           </div>
         </section>
 
-        {/* ── At a glance ── */}
-        <section className="tk-glance" aria-label="Summary">
-          <button type="button" className={`tk-stat tk-tl--immediate ${timelineFilter === "immediate" ? "is-active" : ""}`} onClick={() => setTimelineFilter((f) => (f === "immediate" ? null : "immediate"))}>
-            <b>{stats.now}</b>
-            <span><span className="tk-dot" /> Need attention now</span>
-          </button>
-          <div className={`tk-stat ${stats.overdue ? "tk-stat--alert" : ""}`}>
-            <b>{stats.overdue}</b>
-            <span>Overdue</span>
-          </div>
-          <div className="tk-stat">
-            <b>{stats.week}</b>
-            <span>Due in 7 days</span>
-          </div>
-          <div className="tk-stat">
-            <b>{stats.done}</b>
-            <span>Done</span>
-          </div>
+        {/* ── At a glance: tap to focus ── */}
+        <section className="tk-attn" aria-label="Summary">
+          {([
+            { key: "immediate", label: "Need attention now", n: scoped.now, tone: "now", on: timelineFilter === "immediate" && !dueFilter && tab !== "done" },
+            { key: "overdue", label: "Overdue", n: scoped.overdue, tone: "late", on: dueFilter === "overdue" },
+            { key: "week", label: "Due in 7 days", n: scoped.week, tone: "week", on: dueFilter === "week" },
+            { key: "done", label: "Done", n: scoped.done, tone: "done", on: tab === "done" && !dueFilter && !timelineFilter },
+          ] as const).map((c) => (
+            <button
+              key={c.key}
+              type="button"
+              className={`tk-attn__chip tk-attn--${c.tone} ${c.on ? "is-active" : ""} ${!c.n ? "is-zero" : ""}`}
+              aria-pressed={c.on}
+              onClick={() => (c.on ? focusOn("all", !!catFilter) : focusOn(c.key, !!catFilter))}
+            >
+              <b>{c.n}</b>
+              {c.label}
+            </button>
+          ))}
         </section>
 
-        {/* ── Filters ── */}
+        {/* ── Status + filters ── */}
+        <div className="tk-controls">
+          <StatusTabs value={tab} counts={tabCounts} onChange={(t) => { setTab(t); setShowOlder(false); if (t === "done") setDueFilter(null); }} />
+        </div>
         <section className="tk-filters">
-          <div className="tk-chips" role="group" aria-label="Filter by timeline">
+          <div className="tk-chips" role="group" aria-label="Filter by timeline and type">
             {TIMELINES.map((t) => (
               <button
                 key={t.key}
@@ -803,58 +1209,14 @@ export function TrackerApp() {
               </button>
             ))}
             {filtersOn && (
-              <button type="button" className="tk-chip tk-chip--clear" onClick={() => { setTimelineFilter(null); setTypeFilter(null); setQuery(""); }}>
+              <button type="button" className="tk-chip tk-chip--clear" onClick={() => { setTimelineFilter(null); setTypeFilter(null); setDueFilter(null); setQuery(""); }}>
                 Clear
               </button>
             )}
           </div>
-          <label className="tk-search">
-            <IconSearch />
-            <input id="tk-search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search tasks" />
-            <kbd>/</kbd>
-          </label>
         </section>
 
-        {/* ── Status (one view at a time) and categories ── */}
-        <StatusTabs value={tab} counts={tabCounts} onChange={(t) => { setTab(t); setShowOlder(false); }} />
-
-        <div className="tv-cats" role="group" aria-label="Filter by category">
-          <button type="button" className={`tv-cat ${!catFilter ? "is-active" : ""}`} aria-pressed={!catFilter} onClick={() => setCatFilter(null)}>
-            All
-          </button>
-          {[...spaceCats, ...(visible.some((t) => catOf(t) === "none") ? [{ id: "none", name: "Uncategorised", color: "#8e8e93" }] : [])].map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              className={`tv-cat ${catFilter === c.id ? "is-active" : ""}`}
-              aria-pressed={catFilter === c.id}
-              style={{ ["--cat" as string]: c.color }}
-              onClick={() => setCatFilter((f) => (f === c.id ? null : c.id))}
-            >
-              <span className="tv-cat__dot" />
-              {c.name}
-              <span className="tv-cat__n">{inTab.filter((t) => catOf(t) === c.id).length}</span>
-            </button>
-          ))}
-          <div className="tk-pop">
-            <button
-              type="button"
-              className="tv-cat tv-cat--new"
-              aria-expanded={catEditor?.id === null}
-              onClick={(e) => {
-                e.stopPropagation();
-                setCatEditor((v) => (v && v.id === null ? null : { id: null }));
-              }}
-            >
-              <IconPlus size={14} /> New category
-            </button>
-            {catEditor && catEditor.id === null && (
-              <CategoryEditor onSave={(v) => saveCategory(null, v)} onClose={() => setCatEditor(null)} />
-            )}
-          </div>
-        </div>
-
-        {/* ── Sections: one per category, notes in a grid ── */}
+        {/* ── Sections: one per timeline ── */}
         {loadError ? (
           <div className="tk-empty">
             <h2>Couldn&apos;t load tasks</h2>
@@ -868,78 +1230,66 @@ export function TrackerApp() {
             {[0, 1, 2].map((i) => <div key={i} className="tk-card tk-card--skeleton" aria-hidden="true" />)}
           </div>
         ) : (
-          <div key={`${tab}-${catFilter}-${space}`} className="tv-sections">
-            {sections.map((g, si) => (
-              <section key={g.id} className="tv-section" style={{ ["--cat" as string]: g.color, ["--si" as string]: si }} aria-label={g.name}>
-                <header className="tv-section__head">
-                  <span className="tv-section__mark" />
-                  <h2>{g.name}</h2>
-                  <span className="tv-section__n">
-                    {g.list.length} {g.list.length === 1 ? "task" : "tasks"}
-                  </span>
-                  <span className="tk-grow" />
-                  {g.cat?.editable && (
-                    <div className="tk-pop">
-                      <button
-                        type="button"
-                        className="tk-iconbtn tv-section__edit"
-                        aria-label={`Edit ${g.name}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setCatEditor((v) => (v?.id === g.id ? null : { id: g.id }));
-                        }}
-                      >
-                        <IconPencil size={14} />
-                      </button>
-                      {catEditor?.id === g.id && (
-                        <CategoryEditor
-                          category={g.cat}
-                          align="right"
-                          onSave={(v) => saveCategory(g.id, v)}
-                          onDelete={() => deleteCategory(g.id)}
-                          onClose={() => setCatEditor(null)}
-                        />
-                      )}
-                    </div>
-                  )}
-                  {tab !== "done" && (
+          <div key={`${tab}-${catFilter}-${space}-${view}-${dueFilter}`} className={`tv-sections tv-sections--${view}`}>
+            {sections.map((g, si) => {
+              const shut = !!collapsed[g.id];
+              return (
+                <section key={g.id} className={`tv-tl tk-tl--${g.id} ${shut ? "is-shut" : ""}`} style={{ ["--si" as string]: si }} aria-label={g.name}>
+                  <header className="tv-tl__head">
                     <button
                       type="button"
-                      className="tk-iconbtn"
-                      aria-label={`New task in ${g.name}`}
-                      title={`New task in ${g.name}`}
-                      onClick={() => setSheet({ mode: "create", draft: blankDraft({ categoryId: g.cat ? g.id : null, status: tab }) })}
+                      className="tv-tl__toggle"
+                      aria-expanded={!shut}
+                      onClick={() => setCollapsed((c) => ({ ...c, [g.id]: !c[g.id] }))}
                     >
-                      <IconPlus size={16} />
+                      <IconChevron className="tv-tl__chev" />
+                      <span className="tk-dot" />
+                      <span className="tv-tl__name">{g.name}</span>
+                      <span className="tv-tl__n">{g.list.length}</span>
+                      <span className="tv-tl__hint">{g.hint}</span>
                     </button>
-                  )}
-                  <button type="button" className="tv-mapbtn" onClick={() => setMapCat(g.id)}>
-                    <IconMap /> View map
-                  </button>
-                </header>
-                <div className={`tf-body ${g.list.length > STACK_MAX ? "has-rail" : ""}`}>
-                  <TaskStack
-                    items={g.list.slice(0, STACK_MAX)}
-                    render={renderCard}
-                    focusId={fresh}
-                    label={`${g.name} tasks`}
-                  />
-                  <TaskRail
-                    items={g.list.slice(STACK_MAX)}
-                    focusId={fresh}
-                    onOpen={(t) => setSheet({ mode: "edit", task: t })}
-                    today={todayReady ? { ids: todayIds, add: addToday, remove: removeToday } : undefined}
-                  />
-                </div>
-              </section>
-            ))}
+                    <span className="tk-grow" />
+                    {tab !== "done" && (
+                      <button
+                        type="button"
+                        className="tk-iconbtn tv-tl__add"
+                        aria-label={`New ${g.name.toLowerCase()} task`}
+                        title={`New ${g.name.toLowerCase()} task`}
+                        onClick={() =>
+                          setSheet({
+                            mode: "create",
+                            draft: blankDraft({ timeline: g.id, status: tab, categoryId: catFilter && catFilter !== "none" ? catFilter : null }),
+                          })
+                        }
+                      >
+                        <IconPlus size={15} />
+                      </button>
+                    )}
+                  </header>
+                  {!shut &&
+                    (view === "list" ? (
+                      <div className="tl-list">{g.list.map((t, ri) => renderRow(t, ri))}</div>
+                    ) : (
+                      <div className={`tf-body ${g.list.length > STACK_MAX ? "has-rail" : ""}`}>
+                        <TaskStack items={g.list.slice(0, STACK_MAX)} render={renderCard} focusId={fresh} label={`${g.name} tasks`} />
+                        <TaskRail
+                          items={g.list.slice(STACK_MAX)}
+                          focusId={fresh}
+                          onOpen={(t) => setSheet({ mode: "edit", task: t })}
+                          today={todayReady ? { ids: todayIds, add: addToday, remove: removeToday } : undefined}
+                        />
+                      </div>
+                    ))}
+                </section>
+              );
+            })}
 
             {!sections.length && (
               <div className="tv-empty">
                 <h2>{tab === "done" ? "Nothing finished yet" : tab === "doing" ? "Nothing in progress" : "Nothing to do"}</h2>
                 <p>
-                  {filtersOn || catFilter
-                    ? "Nothing matches these filters."
+                  {filtersOn || catFilter || dueFilter
+                    ? "Nothing matches here."
                     : tab === "todo"
                       ? "Add a task, or drop an Outlook email here."
                       : tab === "doing"

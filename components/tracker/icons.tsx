@@ -42,3 +42,23 @@ export const IconCheck = ({ size = 16, className }: P) => svg(size, className, <
 export const IconDownload = ({ size = 14, className }: P) => svg(size, className, <path d="M12 4v11m0 0-4-4m4 4 4-4M5 19.5h14" />);
 export const IconTracker = ({ size = 18, className }: P) =>
   svg(size, className, <><rect x="3.5" y="4" width="5" height="16" rx="1.6" /><rect x="10" y="4" width="5" height="10" rx="1.6" /><rect x="16.5" y="4" width="4" height="6" rx="1.4" /></>, 1.9);
+export const IconSidebar = ({ size = 18, className }: P) =>
+  svg(size, className, <><rect x="3" y="4.5" width="18" height="15" rx="3.5" /><path d="M9.5 4.5v15M5.6 8.5h1.6M5.6 11.5h1.6" /></>);
+export const IconSort = ({ size = 16, className }: P) => svg(size, className, <path d="M7 4v16m0 0-3-3m3 3 3-3M17 20V4m0 0-3 3m3-3 3 3" />);
+export const IconStack = ({ size = 16, className }: P) =>
+  svg(size, className, <><rect x="6" y="3.5" width="12" height="9" rx="2.4" /><path d="M4.5 15.5h15M6 19.5h12" /></>);
+export const IconList = ({ size = 16, className }: P) =>
+  svg(size, className, <><rect x="3.5" y="4.5" width="17" height="6" rx="2.2" /><rect x="3.5" y="13.5" width="17" height="6" rx="2.2" /></>);
+export const IconChevron = ({ size = 12, className }: P) => svg(size, className, <path d="m6 9 6 6 6-6" />, 2.4);
+export const IconFolder = ({ size = 16, className }: P) =>
+  svg(size, className, <path d="M3.5 7.5a2 2 0 0 1 2-2h3.6l2 2.2h7.4a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.5Z" fill="currentColor" fillOpacity="0.22" />);
+export const IconAlert = ({ size = 16, className }: P) =>
+  svg(size, className, <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.8v5M12 16.2v.01" /></>, 2);
+export const IconInbox = ({ size = 16, className }: P) =>
+  svg(size, className, <><path d="M4 13.5 6.2 6.3A2 2 0 0 1 8.1 5h7.8a2 2 0 0 1 1.9 1.3L20 13.5V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3.5Z" /><path d="M4 13.5h4.5l1.2 2h4.6l1.2-2H20" /></>);
+export const IconCalendarAlert = ({ size = 16, className }: P) =>
+  svg(size, className, <><rect x="3.5" y="5" width="17" height="15" rx="3" /><path d="M8 3v4M16 3v4M3.5 10h17M12 12.8v2.6M12 17.6v.01" /></>);
+export const IconDoneCircle = ({ size = 16, className }: P) =>
+  svg(size, className, <><circle cx="12" cy="12" r="8.5" /><path d="m8.3 12.3 2.6 2.6 4.9-5.2" /></>, 2);
+export const IconMilestones = ({ size = 13, className }: P) =>
+  svg(size, className, <path d="M4 6.5h2M4 12h2M4 17.5h2M9.5 6.5H20M9.5 12H20M9.5 17.5H20" />, 2);
