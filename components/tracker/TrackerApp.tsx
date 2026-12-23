@@ -50,7 +50,6 @@ import {
   IconInbox,
   IconCalendarAlert,
   IconDoneCircle,
-  IconMilestones,
 } from "./icons";
 
 const TIMELINE_RANK: Record<TaskTimeline, number> = { immediate: 0, short: 1, long: 2 };
@@ -146,6 +145,8 @@ export function TrackerApp() {
   const [menu, setMenu] = useState<"sort" | "view" | null>(null);
   const [collapsed, setCollapsed] = useState<Partial<Record<TaskTimeline, boolean>>>({});
   const [navOpen, setNavOpen] = useState(false);
+  /** List view: the one row whose milestone checklist is open. */
+  const [msOpen, setMsOpen] = useState<string | null>(null);
   const pillRef = useRef<HTMLButtonElement>(null);
   const emailInput = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
@@ -476,10 +477,13 @@ export function TrackerApp() {
     const cat = !catFilter ? catInfo(catOf(t)) : null;
     const onToday = todayIds.has(t.id);
     const open = () => setSheet({ mode: "edit", task: t });
+    const ms = t.milestones ?? [];
+    const next = ms.find((m) => !m.done);
+    const expanded = msOpen === t.id && ms.length > 0;
     return (
       <div
         key={t.id}
-        className={`tl-row ${t.status === "done" ? "is-done" : ""} ${fresh === t.id ? "is-fresh" : ""}`}
+        className={`tl-row ${t.status === "done" ? "is-done" : ""} ${fresh === t.id ? "is-fresh" : ""} ${expanded ? "is-open" : ""}`}
         style={{ ["--g-from" as string]: g.from, ["--g-to" as string]: g.to, ["--ri" as string]: Math.min(ri, 10) }}
         role="button"
         tabIndex={0}
@@ -507,6 +511,51 @@ export function TrackerApp() {
         <div className="tl-row__text">
           <b>{t.title}</b>
           {t.description && <small>{t.description}</small>}
+          {ms.length > 0 && (
+            <div className="tl-track" aria-label={`${doneMs} of ${ms.length} milestones done`}>
+              <span className="tl-track__dots" aria-hidden="true">
+                {ms.map((m) => (
+                  <i key={m.id} className={m.done ? "is-done" : m === next ? "is-next" : ""} />
+                ))}
+              </span>
+              <button
+                type="button"
+                className="tl-track__count"
+                aria-expanded={expanded}
+                aria-label={`${doneMs} of ${ms.length} milestones. ${expanded ? "Hide" : "Show"} checklist`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMsOpen((id) => (id === t.id ? null : t.id));
+                }}
+              >
+                {doneMs}/{ms.length}
+                <IconChevron size={11} className="tl-track__chev" />
+              </button>
+              <span className="tl-track__next">
+                {next ? (
+                  <>
+                    Next: <b title={next.title}>{next.title}</b>
+                  </>
+                ) : (
+                  "All milestones done"
+                )}
+              </span>
+              {next && t.status !== "done" && (
+                <button
+                  type="button"
+                  className="tl-track__tick"
+                  aria-label={`Mark “${next.title}” done`}
+                  title={`Mark “${next.title}” done`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleMilestone(t, next.id);
+                  }}
+                >
+                  <IconCheck size={12} /> Tick
+                </button>
+              )}
+            </div>
+          )}
         </div>
         <div className="tl-row__meta">
           {cat && (
@@ -520,12 +569,6 @@ export function TrackerApp() {
             <span className={`tl-tag tl-tag--due ${overdue ? "is-overdue" : soon ? "is-soon" : ""}`}>
               {overdue ? <IconAlert size={12} /> : <IconCalendar size={12} />}
               {overdue ? `Overdue · ${-d!} ${-d! === 1 ? "day" : "days"}` : friendlyDate(t.due_date)}
-            </span>
-          )}
-          {!!t.milestones?.length && (
-            <span className="tl-tag tl-tag--plain" title="Milestones done">
-              <IconMilestones />
-              {doneMs}/{t.milestones.length}
             </span>
           )}
           {t.has_email && (
@@ -564,6 +607,30 @@ export function TrackerApp() {
             </span>
           )}
         </div>
+        {ms.length > 0 && (
+          <div className="tl-ms" inert={!expanded} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+            <div className="tl-ms__inner">
+              <ol className="tl-ms__list" aria-label={`Milestones for ${t.title}`}>
+                {ms.map((m, mi) => (
+                  <li key={m.id} className={`tl-ms__item ${m.done ? "is-done" : ""} ${m === next ? "is-next" : ""}`} style={{ ["--mi" as string]: mi }}>
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={m.done}
+                      className="tl-ms__check"
+                      onClick={() => toggleMilestone(t, m.id)}
+                    >
+                      <IconCheck size={11} />
+                    </button>
+                    <span className="tl-ms__title">{m.title}</span>
+                    {m.done && m.done_on && <span className="tl-ms__when">Ticked {friendlyDate(m.done_on).replace(/^(Today|Yesterday)$/, (w) => w.toLowerCase())}</span>}
+                    {!m.done && m === next && <span className="tl-ms__when tl-ms__when--next">Next</span>}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
+        )}
       </div>
     );
   };
@@ -705,6 +772,13 @@ export function TrackerApp() {
     }
   };
 
+  useEffect(() => {
+    if (!msOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !sheet && setMsOpen(null);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [msOpen, sheet]);
+
   /* ── keyboard: N = new task, / = search ── */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -717,7 +791,7 @@ export function TrackerApp() {
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const el = e.target as HTMLElement;
-      if (el.closest("input, textarea, select, [contenteditable]")) return;
+      if (el instanceof Element && el.closest("input, textarea, select, [contenteditable]")) return;
       if (e.key === "n" || e.key === "N") {
         e.preventDefault();
         setSheet({ mode: "create", draft: blankDraft() });
