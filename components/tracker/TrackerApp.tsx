@@ -23,6 +23,7 @@ import {
   type TodayItem,
   type TrackerTask,
 } from "@/lib/tracker/types";
+import { BUDDY_NAME, BUDDY_OF, BuddyFace, ClapRabbit, IconPaw } from "./Buddies";
 import { CategoryEditor, CategoryMap, IconMap, MiniJourney, StatusTabs } from "./Categories";
 import { TaskSheet, type EmailSource, type TaskDraft } from "./TaskSheet";
 import { STACK_MAX, TaskRail, TaskStack } from "./TaskStack";
@@ -147,6 +148,10 @@ export function TrackerApp() {
   const [navOpen, setNavOpen] = useState(false);
   /** List view: the one row whose milestone checklist is open. */
   const [msOpen, setMsOpen] = useState<string | null>(null);
+  /** Buddies: little animal faces in list view (each person can turn them off). */
+  const [buddies, setBuddies] = useState(true);
+  const [claps, setClaps] = useState<{ id: number; x: number; y: number }[]>([]);
+  const [hop, setHop] = useState<string | null>(null);
   const pillRef = useRef<HTMLButtonElement>(null);
   const emailInput = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
@@ -181,6 +186,7 @@ export function TrackerApp() {
       if (saved === "shared" || saved === "private") setSpace(saved);
       const v = localStorage.getItem("tk-view");
       if (v === "stack" || v === "list") setView(v);
+      if (localStorage.getItem("tk-buddies") === "off") setBuddies(false);
       const so = localStorage.getItem("tk-sort");
       if (so === "priority" || so === "due" || so === "newest") setSortBy(so);
     } catch {
@@ -468,6 +474,33 @@ export function TrackerApp() {
   };
 
   /** List view: one frosted row per task, tinted with the card's colour. */
+  /** Rabbit pops out of the row's buddy and claps. */
+  const clapAt = (row: Element | null) => {
+    if (!buddies || !row) return;
+    const b = (row.querySelector(".tl-buddy") ?? row).getBoundingClientRect();
+    setClaps((c) => [...c, { id: Date.now() + Math.random(), x: b.left + b.width / 2, y: b.top + b.height / 2 }]);
+    try {
+      navigator.vibrate?.([10, 70, 10, 70, 10]);
+    } catch {
+      /* not supported */
+    }
+  };
+  const hopBuddy = (id: string) => {
+    if (!buddies) return;
+    setHop(null);
+    requestAnimationFrame(() => setHop(id));
+    window.setTimeout(() => setHop((h) => (h === id ? null : h)), 700);
+  };
+  /** Tick a milestone from the list: hop for a step, clap when it finishes the task. */
+  const tickFromRow = (t: TrackerTask, milestoneId: string, row: Element | null) => {
+    const ms = t.milestones.map((m) => (m.id === milestoneId ? { ...m, done: !m.done } : m));
+    const finishing = t.status !== "done" && statusFromMilestones(ms, t.status) === "done";
+    const ticking = !t.milestones.find((m) => m.id === milestoneId)?.done;
+    if (finishing) clapAt(row);
+    else if (ticking) hopBuddy(t.id);
+    toggleMilestone(t, milestoneId);
+  };
+
   const renderRow = (t: TrackerTask, ri: number) => {
     const d = t.due_date ? daysFromToday(t.due_date) : null;
     const overdue = t.status !== "done" && d !== null && d < 0;
@@ -503,11 +536,17 @@ export function TrackerApp() {
           aria-label={t.status === "done" ? "Mark not done" : "Mark done"}
           onClick={(e) => {
             e.stopPropagation();
+            if (t.status !== "done") clapAt(e.currentTarget.closest(".tl-row"));
             update(t.id, { status: t.status === "done" ? "doing" : "done" }).catch(() => {});
           }}
         >
           <IconCheck size={13} />
         </button>
+        {buddies && (
+          <span className={`tl-buddy ${hop === t.id ? "is-hop" : ""}`} title={BUDDY_NAME[BUDDY_OF[t.type]]}>
+            <BuddyFace kind={BUDDY_OF[t.type]} mood={t.status === "done" ? "sleep" : "awake"} />
+          </span>
+        )}
         <div className="tl-row__text">
           <b>{t.title}</b>
           {t.description && <small>{t.description}</small>}
@@ -548,7 +587,7 @@ export function TrackerApp() {
                   title={`Mark “${next.title}” done`}
                   onClick={(e) => {
                     e.stopPropagation();
-                    toggleMilestone(t, next.id);
+                    tickFromRow(t, next.id, e.currentTarget.closest(".tl-row"));
                   }}
                 >
                   <IconCheck size={12} /> Tick
@@ -618,7 +657,7 @@ export function TrackerApp() {
                       role="checkbox"
                       aria-checked={m.done}
                       className="tl-ms__check"
-                      onClick={() => toggleMilestone(t, m.id)}
+                      onClick={(e) => tickFromRow(t, m.id, e.currentTarget.closest(".tl-row"))}
                     >
                       <IconCheck size={11} />
                     </button>
@@ -1083,6 +1122,21 @@ export function TrackerApp() {
             </span>
           )}
           <span className="tk-side__me">{me?.name}</span>
+          <button
+            type="button"
+            className={`tk-iconbtn tk-buddytoggle ${buddies ? "is-on" : ""}`}
+            aria-pressed={buddies}
+            aria-label="Buddies"
+            title={buddies ? "Buddies on" : "Buddies off"}
+            onClick={() => {
+              setBuddies((b) => {
+                remember("tk-buddies", b ? "off" : "on");
+                return !b;
+              });
+            }}
+          >
+            <IconPaw />
+          </button>
           <button type="button" className="tk-iconbtn" onClick={toggle} aria-label="Toggle theme" title="Light / dark">
             {theme === "dark" ? <IconSun /> : <IconMoon />}
           </button>
@@ -1360,6 +1414,11 @@ export function TrackerApp() {
 
             {!sections.length && (
               <div className="tv-empty">
+                {buddies && (
+                  <span className="tv-empty__buddy">
+                    <BuddyFace kind="redpanda" mood={tab === "todo" && !filtersOn && !catFilter && !dueFilter ? "happy" : "sleep"} size={72} />
+                  </span>
+                )}
                 <h2>{tab === "done" ? "Nothing finished yet" : tab === "doing" ? "Nothing in progress" : "Nothing to do"}</h2>
                 <p>
                   {filtersOn || catFilter || dueFilter
@@ -1381,6 +1440,10 @@ export function TrackerApp() {
           </div>
         )}
       </main>
+
+      {claps.map((c) => (
+        <ClapRabbit key={c.id} x={c.x} y={c.y} onDone={() => setClaps((l) => l.filter((k) => k.id !== c.id))} />
+      ))}
 
       {fileOver && (
         <div className="tk-dropzone" aria-hidden="true">
