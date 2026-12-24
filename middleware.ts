@@ -32,6 +32,10 @@ const PUBLIC_PREFIXES = [
   "/api/auth/",
   "/api/drive/public/",
   "/api/drive/download/", // checks link token or session itself
+  // Installable app files
+  "/manifest.webmanifest",
+  "/sw.js",
+  "/offline.html",
 ];
 
 const DRIVE_PREFIXES = [

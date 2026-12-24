@@ -1352,7 +1352,7 @@
   --glass-hi: rgba(255, 255, 255, 0.1);
   position: fixed;
   left: 50%;
-  bottom: calc(22px + env(safe-area-inset-bottom));
+  bottom: calc(22px + max(env(safe-area-inset-bottom), var(--tab-offset, 0px)));
   z-index: 400;
   display: flex;
   align-items: center;

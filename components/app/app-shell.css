@@ -1,0 +1,156 @@
+/* FileShare installed-app chrome: floating glass tab bar + install card. */
+
+:root {
+  --fs-spring: cubic-bezier(0.32, 0.72, 0, 1);
+  --fs-tab-h: 60px;
+  --fs-tab-gap: max(12px, calc(env(safe-area-inset-bottom) - 10px));
+  --tab-offset: 0px;
+}
+html.has-tabbar {
+  /* space other floating buttons keep above the bar */
+  --tab-offset: calc(var(--fs-tab-h) + var(--fs-tab-gap) + 10px);
+}
+html.has-tabbar body { padding-bottom: var(--tab-offset); }
+
+/* Installed app: feel native — no rubber-band refresh, no tap flash, no text-size jumps. */
+html.is-app,
+html.is-app body { overscroll-behavior-y: none; }
+html.is-app { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+
+/* ── Tab bar ── */
+.fs-tabbar {
+  --fs-tab-cut: #fff;
+  --w: 96px;
+  position: fixed;
+  left: 50%;
+  bottom: var(--fs-tab-gap);
+  z-index: 42; /* above page content, below every sheet and overlay (45+) */
+  display: grid;
+  grid-template-columns: repeat(3, var(--w));
+  height: var(--fs-tab-h);
+  padding: 5px;
+  border-radius: 999px;
+  transform: translateX(-50%);
+  background: rgba(255, 255, 255, 0.66);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  backdrop-filter: blur(28px) saturate(190%);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.85),
+    0 0 0 0.5px rgba(0, 0, 0, 0.08),
+    0 12px 34px -12px rgba(0, 0, 0, 0.28);
+  animation: fsBarIn 520ms var(--fs-spring) both;
+}
+[data-theme="dark"] .fs-tabbar,
+:root:not([data-theme="light"]) .fs-tabbar {
+  --fs-tab-cut: #1c1c1e;
+  background: rgba(40, 40, 44, 0.66);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.14),
+    0 0 0 0.5px rgba(0, 0, 0, 0.5),
+    0 12px 34px -12px rgba(0, 0, 0, 0.7);
+}
+@keyframes fsBarIn { from { opacity: 0; transform: translate(-50%, 24px) scale(0.96); } }
+
+.fs-tabbar__pill {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  width: var(--w);
+  height: calc(100% - 10px);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.06);
+  transform: translateX(calc(var(--i) * var(--w)));
+  transition: transform 460ms var(--fs-spring);
+}
+[data-theme="dark"] .fs-tabbar__pill,
+:root:not([data-theme="light"]) .fs-tabbar__pill { background: rgba(255, 255, 255, 0.1); }
+
+.fs-tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 999px;
+  color: var(--text-secondary, #6e6e73);
+  font: 600 10.5px/1 var(--font, -apple-system, system-ui, sans-serif);
+  letter-spacing: 0.01em;
+  text-decoration: none;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: color 200ms ease, transform 140ms var(--fs-spring);
+}
+.fs-tab svg { transition: transform 320ms var(--fs-spring); }
+.fs-tab:active { transform: scale(0.92); }
+.fs-tab.is-on { color: #0a84ff; }
+.fs-tab.is-on svg { transform: translateY(-1px) scale(1.04); }
+.fs-tab:focus-visible { outline: 2px solid #0a84ff; outline-offset: -2px; }
+
+/* Floating buttons on each page sit above the bar. */
+html.has-tabbar .td-pill { bottom: calc(var(--tab-offset) + 2px) !important; }
+
+/* ── Install card ── */
+.fs-install {
+  position: fixed;
+  left: 50%;
+  bottom: max(16px, calc(env(safe-area-inset-bottom) + 8px));
+  z-index: 47; /* above floating page buttons (44), below sheets (50+) */
+  width: min(440px, calc(100vw - 24px));
+  display: grid;
+  grid-template-columns: 48px 1fr auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 10px 12px 12px;
+  border-radius: 22px;
+  transform: translateX(-50%);
+  background: rgba(255, 255, 255, 0.78);
+  -webkit-backdrop-filter: blur(30px) saturate(190%);
+  backdrop-filter: blur(30px) saturate(190%);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.85), 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 18px 44px -14px rgba(0, 0, 0, 0.3);
+  color: var(--text-primary, #1d1d1f);
+  animation: fsCardIn 560ms var(--fs-spring) both;
+}
+[data-theme="dark"] .fs-install,
+:root:not([data-theme="light"]) .fs-install {
+  background: rgba(36, 36, 40, 0.8);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 18px 44px -14px rgba(0, 0, 0, 0.7);
+}
+@keyframes fsCardIn { from { opacity: 0; transform: translate(-50%, 30px) scale(0.97); } }
+.fs-install img { width: 48px; height: 48px; border-radius: 12px; box-shadow: 0 6px 14px -6px rgba(90, 79, 240, 0.6); }
+.fs-install__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 12.5px; line-height: 1.35; color: var(--text-secondary, #6e6e73); }
+.fs-install__text > b { font-size: 14.5px; letter-spacing: -0.015em; color: var(--text-primary, #1d1d1f); }
+.fs-install__text span b { color: var(--text-primary, #1d1d1f); font-weight: 600; }
+.fs-install__share { display: inline-block; vertical-align: -2px; color: #0a84ff; }
+.fs-install__go {
+  height: 34px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: #0a84ff;
+  color: #fff;
+  font: 600 14px/1 var(--font, -apple-system, system-ui, sans-serif);
+  cursor: pointer;
+  transition: transform 140ms var(--fs-spring), filter 160ms ease;
+}
+.fs-install__go:active { transform: scale(0.95); }
+.fs-install__x {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(120, 120, 128, 0.14);
+  color: var(--text-secondary, #6e6e73);
+  cursor: pointer;
+}
+.fs-install__x:active { transform: scale(0.9); }
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-tabbar, .fs-install { animation: none; }
+  .fs-tabbar__pill, .fs-tab, .fs-tab svg { transition: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .fs-tabbar, .fs-install { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--card-bg, #fff); }
+}
