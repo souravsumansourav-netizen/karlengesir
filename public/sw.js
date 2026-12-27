@@ -1,8 +1,9 @@
 /* FileShare service worker.
  * Deliberately small: it only caches the app's own design files (hashed, never change)
  * and an offline page. Pages, APIs and files (B2) always go to the network, so this
- * never serves stale data and never touches the B2 download budget. */
-const VERSION = "fs-v1";
+ * never serves stale data and never touches the B2 download budget.
+ * It also shows Tracker reminders sent by the server (Web Push). */
+const VERSION = "fs-v2";
 const SHELL = ["/offline.html", "/icons/icon-192.png", "/icons/icon.svg"];
 
 self.addEventListener("install", (event) => {
@@ -47,4 +48,42 @@ self.addEventListener("fetch", (event) => {
     );
   }
   // Everything else (APIs, files, images): not touched.
+});
+
+/* ── Tracker reminders (Web Push) ── */
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { body: event.data ? event.data.text() : "" };
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title || "FileShare", {
+      body: data.body || "",
+      icon: "/icons/icon-192.png",
+      badge: "/icons/badge-96.png",
+      tag: data.tag || "tracker",
+      renotify: true,
+      data: { url: data.url || "/tracker" },
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = new URL((event.notification.data && event.notification.data.url) || "/tracker", self.location.origin).href;
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      // Reuse the open app or Tracker tab if there is one, otherwise open a new window.
+      const existing =
+        windows.find((w) => w.url.startsWith(self.location.origin + "/tracker")) || windows.find((w) => w.url.startsWith(self.location.origin));
+      if (existing) {
+        if (existing.url !== target && "navigate" in existing) await existing.navigate(target).catch(() => {});
+        return existing.focus();
+      }
+      return self.clients.openWindow(target);
+    })()
+  );
 });

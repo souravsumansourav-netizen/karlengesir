@@ -66,3 +66,5 @@ export const IconFilter = ({ size = 16, className }: P) =>
   svg(size, className, <path d="M4 6.5h16M7 12h10M10 17.5h4" />, 2);
 export const IconUpNext = ({ size = 16, className }: P) =>
   svg(size, className, <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>, 1.9);
+export const IconBell = ({ size = 18, className }: P) =>
+  svg(size, className, <><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15l1.5-2Z" /><path d="M10 20.5a2.2 2.2 0 0 0 4 0" /></>);

@@ -7,6 +7,7 @@ import { useTheme } from "@/components/ThemeProvider";
 import { addDays, daysFromToday, friendlyDate, fromISODate, today as todayISO } from "@/lib/tracker/dates";
 import { EmailFormatError, parseEml } from "@/lib/tracker/eml";
 import { EmailViewer, type EmailRef } from "./EmailViewer";
+import { NotifyButton } from "./NotifyButton";
 import {
   EMAIL_MAX_BYTES,
   STATUSES,
@@ -1179,6 +1180,7 @@ export function TrackerApp() {
             </span>
           )}
           <span className="tk-side__me">{me?.name}</span>
+          <NotifyButton />
           <button type="button" className="tk-iconbtn" onClick={toggle} aria-label="Toggle theme" title="Light / dark">
             {theme === "dark" ? <IconSun /> : <IconMoon />}
           </button>

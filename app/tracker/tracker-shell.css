@@ -190,6 +190,8 @@
 }
 .tk-side__me { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tk-menu--up { top: auto; bottom: calc(100% + 8px); right: 0; }
+/* Reminders panel opens upward from the bell in the sidebar footer. */
+.tk-side__foot .tk-notify { position: absolute; top: auto; bottom: calc(100% + 10px); left: -118px; right: auto; }
 
 /* ── Main ── */
 .tk-app--split .tk-main {

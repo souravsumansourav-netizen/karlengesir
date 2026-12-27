@@ -173,6 +173,54 @@
 }
 .tk-menu a:hover { background: var(--accent); color: #fff; }
 
+/* Deadline reminders (bell) */
+.tk-bell { position: relative; }
+.tk-bell.is-on::after {
+  content: "";
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34c759;
+  box-shadow: 0 0 0 1.5px var(--bg, var(--card-bg));
+}
+.tk-notify {
+  width: 300px;
+  max-width: calc(100vw - 24px);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  z-index: 40;
+}
+.tk-notify__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tk-notify__head strong { font-size: 14px; letter-spacing: -0.01em; color: var(--text-primary); }
+.tk-notify__status {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.tk-notify__status.is-on { background: rgba(52, 199, 89, 0.16); color: #248a3d; }
+.tk-notify__status.is-blocked { background: var(--danger-dim); color: var(--danger); }
+[data-theme="dark"] .tk-notify__status.is-on,
+:root:not([data-theme="light"]) .tk-notify__status.is-on { color: #30d158; }
+.tk-notify__text, .tk-notify__hint { margin: 0; font-size: 13px; line-height: 1.45; color: var(--text-muted); }
+.tk-notify__text b, .tk-notify__hint b { color: var(--text-primary); font-weight: 600; }
+.tk-notify__hint { padding: 10px 12px; border-radius: 10px; background: var(--fill); }
+.tk-notify__btn { width: 100%; }
+.tk-notify__row { display: flex; gap: 8px; }
+.tk-notify__row .tk-btn { flex: 1; }
+@media (max-width: 640px) {
+  /* The bell isn't at the screen edge on phones: pin the panel to the viewport instead. */
+  .tk-notify { position: fixed; top: 60px; left: 12px; right: 12px; width: auto; max-width: none; }
+}
+
 /* ── Page ── */
 .tk-main {
   max-width: 1320px;

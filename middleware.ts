@@ -36,6 +36,7 @@ const PUBLIC_PREFIXES = [
   "/manifest.webmanifest",
   "/sw.js",
   "/offline.html",
+  "/api/cron/", // checks CRON_SECRET itself (called by Google Cloud Scheduler)
 ];
 
 const DRIVE_PREFIXES = [
