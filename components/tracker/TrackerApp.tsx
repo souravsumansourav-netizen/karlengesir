@@ -944,7 +944,7 @@ export function TrackerApp() {
       await loadInbox();
       if (!quiet && !r.skipped) toast.success(r.added ? `${r.added} new ${r.added === 1 ? "email" : "emails"}` : "No new emails");
     } catch (err) {
-      if (!quiet) toast.error(err instanceof Error ? err.message : "Couldn't check the inbox");
+      if (!quiet) toast.error(err instanceof Error ? err.message : "Couldn't check the inbox", { duration: 10000 });
     } finally {
       setInboxChecking(false);
     }
