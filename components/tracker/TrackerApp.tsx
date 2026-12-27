@@ -60,6 +60,20 @@ import {
 const TIMELINE_RANK: Record<TaskTimeline, number> = { immediate: 0, short: 1, long: 2 };
 const typeLabel = (t: TaskType) => TYPES.find((x) => x.key === t)?.label ?? t;
 
+/** List cards: a three-tone blend per colour (light partner, base, deep shade), white text on all. */
+const MESH: Record<string, { hi: string; mid: string; deep: string }> = {
+  sunrise: { hi: "#ffae5c", mid: "#ff8a1f", deep: "#e0402c" },
+  ocean: { hi: "#8fd3ff", mid: "#3478f6", deep: "#1d2f9c" },
+  meadow: { hi: "#6fcf8f", mid: "#28a95a", deep: "#0f6845" },
+  violet: { hi: "#d4b8ff", mid: "#7a5cf0", deep: "#3a2aa8" },
+  rose: { hi: "#ffa6cc", mid: "#f43f6e", deep: "#b8143f" },
+  peach: { hi: "#ffab85", mid: "#fa7a52", deep: "#cf4634" },
+  aqua: { hi: "#5fcfc6", mid: "#14a9b8", deep: "#0b6386" },
+  graphite: { hi: "#c3c7d3", mid: "#687084", deep: "#353a4b" },
+  done: { hi: "#dcdce3", mid: "#a3a3ad", deep: "#75757f" },
+};
+const meshOf = (t: TrackerTask) => (t.status === "done" ? MESH.done : MESH[gradientOf(t).key] ?? MESH.ocean);
+
 /** Each person gets their own avatar colour (assigned in a stable order, so no two people share one). */
 const AVATAR_COLOURS: [string, string][] = [
   ["#5e5ce6", "#0a84ff"],
@@ -572,7 +586,7 @@ export function TrackerApp() {
     const isDone = t.status === "done";
     const overdue = !isDone && d !== null && d < 0;
     const soon = !isDone && d !== null && d >= 0 && d <= 1;
-    const g = tileColours(t);
+    const mesh = meshOf(t);
     const cid = catOf(t);
     const cat = cid !== "none" ? catInfo(cid) : null;
     const ms = t.milestones ?? [];
@@ -584,10 +598,11 @@ export function TrackerApp() {
     return (
       <article
         key={t.id}
-        className={`tc-card tc-ink--${g.ink} ${isDone ? "is-done" : ""} ${overdue ? "is-late" : ""} ${fresh === t.id ? "is-fresh" : ""}`}
+        className={`tc-card ${isDone ? "is-done" : ""} ${overdue ? "is-late" : ""} ${fresh === t.id ? "is-fresh" : ""}`}
         style={{
-          ["--g-from" as string]: g.from,
-          ["--g-to" as string]: g.to,
+          ["--g-hi" as string]: mesh.hi,
+          ["--g-mid" as string]: mesh.mid,
+          ["--g-deep" as string]: mesh.deep,
           ["--ci" as string]: Math.min(i, 10),
           ["--back" as string]: Math.min(n - 1 - i, 6),
         }}
