@@ -974,7 +974,7 @@ export function TrackerApp() {
   const readFromInbox = async (it: InboxItem) => {
     setInboxBusy(it.id);
     try {
-      setMailView({ kind: "file", file: await inboxFile(it) });
+      setMailView({ kind: "file", file: await inboxFile(it), inboxId: it.id });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't open that email.");
     } finally {

@@ -102,7 +102,30 @@ interface Found {
   html?: string;
   /** Inline images by Content-ID, as data: URLs (for cid: references in the HTML). */
   cids?: Map<string, string>;
-  attachments?: { name: string; size: number }[];
+  attachments?: EmailAttachment[];
+}
+
+export interface EmailAttachment {
+  name: string;
+  size: number;
+  type: string;
+  /** Decodes the file on demand (to download or preview). */
+  blob: () => Blob;
+}
+
+function partBytes(part: Part): Uint8Array {
+  const enc = (part.headers.get("content-transfer-encoding") || "").toLowerCase();
+  let bin = part.body;
+  if (enc === "base64") {
+    try {
+      bin = atob(bin.replace(/[^A-Za-z0-9+/=]/g, ""));
+    } catch {
+      /* keep raw */
+    }
+  } else if (enc === "quoted-printable") {
+    bin = bin.replace(/=\r?\n/g, "").replace(/=([0-9A-Fa-f]{2})/g, (_x, h: string) => String.fromCharCode(parseInt(h, 16)));
+  }
+  return binaryToBytes(bin);
 }
 
 function partName(part: Part): string {
@@ -135,7 +158,13 @@ function collect(part: Part, out: Found, depth = 0) {
     const name = partName(part);
     if (out.attachments && name && !(cid && /^image\d*\.(png|jpe?g|gif)$/i.test(name))) {
       const b64 = (part.headers.get("content-transfer-encoding") || "").toLowerCase() === "base64";
-      out.attachments.push({ name, size: b64 ? Math.floor((part.body.replace(/\s/g, "").length * 3) / 4) : part.body.length });
+      const type = ct.value || "application/octet-stream";
+      out.attachments.push({
+        name,
+        size: b64 ? Math.floor((part.body.replace(/\s/g, "").length * 3) / 4) : part.body.length,
+        type,
+        blob: () => new Blob([partBytes(part) as BlobPart], { type }),
+      });
     }
     return;
   }
@@ -275,7 +304,7 @@ export interface FullEmail {
   html: string | null;
   /** Plain-text body (untrimmed: whole thread). */
   text: string;
-  attachments: { name: string; size: number }[];
+  attachments: EmailAttachment[];
 }
 
 /** Everything needed to show the original email as it was received. */
