@@ -673,157 +673,179 @@ html.has-tabbar .tk-fab { bottom: calc(var(--tab-offset) + 4px); }
   .tk-side, .tk-choice { background: var(--card-bg); }
 }
 
-/* ═══════════ Task cards: two a row on desktop, a stacked wallet on phones ═══════════ */
-.tc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+/* ═══════════ Task cards: frosted glass rows, a clay character for each colour ═══════════ */
+.tc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .tc-card {
   --spr: cubic-bezier(0.32, 0.72, 0, 1);
-  /* Full colour: a soft three-tone blend (light partner top-left, deep shade bottom-right). */
+  --glass: rgba(255, 255, 255, 0.62);
+  --rim: rgba(255, 255, 255, 0.85);
+  --ink: #1d1d1f;
+  --ink-2: rgba(60, 60, 67, 0.62);
+  --chip: rgba(120, 120, 128, 0.1);
   position: relative;
-  isolation: isolate;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  min-height: 140px;
-  padding: 16px 16px 13px 18px;
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr) 10px;
+  align-items: center;
+  gap: 14px;
+  min-height: 104px;
+  padding: 14px 16px 14px 14px;
   border-radius: 22px;
-  overflow: hidden;
-  color: #fff;
+  color: var(--ink);
+  /* A faint wash of the card's colour from the left, over frosted white. */
   background:
-    radial-gradient(105% 90% at 0% 0%, color-mix(in srgb, var(--g-hi) 78%, var(--g-mid)) 0%, color-mix(in srgb, var(--g-hi) 0%, transparent) 60%),
-    radial-gradient(95% 120% at 100% 100%, var(--g-deep) 0%, color-mix(in srgb, var(--g-deep) 0%, transparent) 68%),
-    var(--g-mid);
+    linear-gradient(100deg, color-mix(in srgb, var(--g-mid) 9%, transparent) 0%, color-mix(in srgb, var(--g-mid) 0%, transparent) 55%),
+    var(--glass);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  backdrop-filter: blur(24px) saturate(170%);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.22),
-    inset 0 1px 0 rgba(255, 255, 255, 0.4),
-    0 0 0 3px rgba(255, 255, 255, 0.75),
-    0 18px 36px -20px color-mix(in srgb, var(--g-deep) 75%, transparent),
-    0 6px 14px -8px rgba(0, 0, 0, 0.18);
+    inset 0 0 0 1px var(--rim),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 14px 32px -22px rgba(40, 50, 110, 0.35),
+    0 2px 6px -3px rgba(40, 50, 110, 0.12);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: transform 280ms var(--spr), box-shadow 280ms var(--spr);
+  transition: transform 280ms var(--spr), box-shadow 280ms var(--spr), background 200ms ease;
   animation: tcIn 520ms var(--spr) backwards;
   animation-delay: calc(var(--ci, 0) * 35ms);
 }
 [data-theme="dark"] .tc-card, :root:not([data-theme="light"]) .tc-card {
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    0 0 0 1px rgba(255, 255, 255, 0.06),
-    0 18px 36px -18px rgba(0, 0, 0, 0.75);
-}
-/* A soft gloss from the top-left, like light on a printed card. */
-.tc-card::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background: linear-gradient(160deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 38%);
+  --glass: rgba(44, 44, 52, 0.58);
+  --rim: rgba(255, 255, 255, 0.09);
+  --ink: #f5f5f7;
+  --ink-2: rgba(235, 235, 245, 0.6);
+  --chip: rgba(255, 255, 255, 0.08);
+  background:
+    linear-gradient(100deg, color-mix(in srgb, var(--g-mid) 16%, transparent) 0%, color-mix(in srgb, var(--g-mid) 0%, transparent) 55%),
+    var(--glass);
+  box-shadow: inset 0 0 0 1px var(--rim), inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 18px 36px -20px rgba(0, 0, 0, 0.7);
 }
 @media (hover: hover) {
-  .tc-card:hover { transform: translateY(-2px); }
+  .tc-card:hover { transform: translateY(-2px); box-shadow: inset 0 0 0 1px var(--rim), inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 22px 40px -22px rgba(40, 50, 110, 0.42), 0 2px 6px -3px rgba(40, 50, 110, 0.12); }
+  .tc-card:hover .tc-face svg { transform: translateY(-3px) rotate(-3deg); }
   .tc-card .tc-today:not(.is-on), .tc-card .tc-avatar { opacity: 0; transition: opacity 180ms ease; }
   .tc-card:hover .tc-today, .tc-card:hover .tc-avatar,
   .tc-card:focus-within .tc-today, .tc-card:focus-within .tc-avatar { opacity: 1; }
 }
 .tc-card:active { transform: scale(0.985); transition-duration: 120ms; }
-.tc-card:focus-visible { outline: 2px solid var(--g-mid); outline-offset: 4px; }
+.tc-card:focus-visible { outline: 2px solid var(--g-mid); outline-offset: 3px; }
 @keyframes tcIn { from { opacity: 0; transform: translateY(12px) scale(0.98); } }
+
+/* The character tile: a soft tinted square, the character standing on its bottom edge. */
+.tc-face {
+  position: relative;
+  align-self: start;
+  width: 60px;
+  height: 60px;
+  border-radius: 18px;
+  overflow: hidden;
+  background: radial-gradient(120% 100% at 30% 15%, #fff 0%, color-mix(in srgb, var(--g-mid) 16%, #fff) 70%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.9), 0 6px 14px -8px color-mix(in srgb, var(--g-mid) 70%, transparent);
+}
+[data-theme="dark"] .tc-face, :root:not([data-theme="light"]) .tc-face {
+  background: radial-gradient(120% 100% at 30% 15%, color-mix(in srgb, var(--g-mid) 30%, #3a3a44) 0%, color-mix(in srgb, var(--g-mid) 14%, #24242c) 75%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.tc-face svg {
+  position: absolute;
+  left: -2px;
+  bottom: -13px;
+  width: 64px;
+  height: 64px;
+  filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.14));
+  transition: transform 360ms var(--spr);
+}
+.tc-card.is-done .tc-face { filter: grayscale(1); opacity: 0.7; }
+.tc-body { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.tc-chev { color: var(--ink-2); opacity: 0.7; }
 
 .tc-card__top { display: flex; align-items: flex-start; gap: 10px; }
 .tc-card__title {
   flex: 1;
   min-width: 0;
   margin: 0;
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: -0.025em;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   text-wrap: pretty;
 }
-.tc-card.is-done .tc-card__title { text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, 0.6); }
+.tc-card.is-done .tc-card__title { text-decoration: line-through; color: var(--ink-2); }
 .tc-card__eyebrow {
   margin: 0;
   display: flex;
   flex-wrap: wrap;
   gap: 0 6px;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.82);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-2);
 }
 .tc-cat { display: inline-flex; align-items: center; gap: 5px; }
-.tc-cat::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--cat); box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.85); }
+.tc-cat::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--cat); }
 .tc-card__eyebrow span + span::before { content: "·"; margin-right: 6px; }
-.tc-card__foot { margin-top: auto; display: flex; align-items: center; gap: 7px; padding-top: 4px; text-shadow: none; }
+.tc-card__foot { display: flex; align-items: center; gap: 7px; padding-top: 3px; }
 
-/* Glass pills: translucent white with a bright rim — glass over colour is where it reads as glass. */
-.tc-due, .tc-track, .tc-icon, .tc-rem {
-  background: rgba(255, 255, 255, 0.18);
-  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.3);
-  color: #fff;
-}
+.tc-due, .tc-track, .tc-icon, .tc-rem { background: var(--chip); color: var(--ink-2); }
 .tc-due {
   flex: none;
   display: inline-flex;
   align-items: center;
-  height: 24px;
-  padding: 0 10px;
+  height: 22px;
+  padding: 0 9px;
   border-radius: 999px;
   font-size: 11.5px;
-  font-weight: 650;
+  font-weight: 600;
   white-space: nowrap;
 }
-.tc-due.is-late { background: #fff; color: #d70015; box-shadow: 0 4px 10px -4px rgba(0, 0, 0, 0.25); }
-.tc-due.is-soon { background: rgba(255, 255, 255, 0.94); color: #b25000; box-shadow: 0 4px 10px -4px rgba(0, 0, 0, 0.2); }
+.tc-due.is-late { background: rgba(255, 59, 48, 0.12); color: #d70015; }
+.tc-due.is-soon { background: rgba(255, 149, 0, 0.14); color: #b25000; }
+[data-theme="dark"] .tc-due.is-late, :root:not([data-theme="light"]) .tc-due.is-late { background: rgba(255, 69, 58, 0.18); color: #ff6961; }
+[data-theme="dark"] .tc-due.is-soon, :root:not([data-theme="light"]) .tc-due.is-soon { background: rgba(255, 159, 10, 0.18); color: #ffb340; }
 .tc-check {
   flex: none;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   display: grid;
   place-items: center;
   border-radius: 50%;
-  border: 1.5px solid rgba(255, 255, 255, 0.9);
-  background: rgba(255, 255, 255, 0.14);
+  border: 1.5px solid color-mix(in srgb, var(--ink-2) 70%, transparent);
+  background: transparent;
   color: transparent;
   cursor: pointer;
-  transition: transform 160ms var(--spr), background 160ms ease, color 160ms ease;
+  transition: transform 160ms var(--spr), background 160ms ease, color 160ms ease, border-color 160ms ease;
 }
-.tc-check:hover { color: #fff; }
+.tc-check:hover { color: var(--ink-2); }
 .tc-check:active { transform: scale(0.86); }
-.tc-check.is-on { background: #fff; border-color: #fff; color: #34c759; }
+.tc-check.is-on { background: #34c759; border-color: #34c759; color: #fff; }
 .tc-check.is-pop, .tq-btn.is-pop { animation: tcPop 560ms cubic-bezier(0.34, 1.56, 0.64, 1); }
 @keyframes tcPop {
-  0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.75); }
+  0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(52, 199, 89, 0.5); }
   40% { transform: scale(1.22); }
-  100% { transform: scale(1); box-shadow: 0 0 0 14px rgba(255, 255, 255, 0); }
+  100% { transform: scale(1); box-shadow: 0 0 0 14px rgba(52, 199, 89, 0); }
 }
 .tc-track {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  height: 24px;
-  padding: 0 10px;
+  height: 22px;
+  padding: 0 9px;
   border-radius: 999px;
-  font-size: 12px;
-  font-weight: 650;
+  font-size: 11.5px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .tc-track__dots { display: inline-flex; gap: 4px; }
-.tc-track__dots i { width: 6px; height: 6px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.75); }
-.tc-track__dots i.is-done { background: #fff; border-color: #fff; }
-.tc-track__dots i.is-next { box-shadow: 0 0 0 2.5px rgba(255, 255, 255, 0.28); }
-.tc-track--none { font-weight: 550; color: rgba(255, 255, 255, 0.9); }
+.tc-track__dots i { width: 6px; height: 6px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--g-mid) 70%, transparent); }
+.tc-track__dots i.is-done { background: var(--g-mid); border-color: var(--g-mid); }
+.tc-track__dots i.is-next { box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--g-mid) 22%, transparent); }
+.tc-track--none { font-weight: 500; }
 .tc-icon {
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   display: grid;
   place-items: center;
   border: 0;
@@ -831,47 +853,92 @@ html.has-tabbar .tk-fab { bottom: calc(var(--tab-offset) + 4px); }
   cursor: pointer;
   transition: transform 140ms var(--spr), background 140ms ease;
 }
-.tc-icon:hover { background: rgba(255, 255, 255, 0.32); }
+.tc-icon:hover { background: color-mix(in srgb, var(--chip) 100%, rgba(120, 120, 128, 0.12)); color: var(--ink); }
 .tc-icon:active { transform: scale(0.88); }
-.tc-today.is-on { background: #fff; color: #ff9f0a; }
+.tc-today.is-on { background: rgba(255, 159, 10, 0.16); color: #ff9500; }
 .tc-avatar {
   flex: none;
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   display: grid;
   place-items: center;
   border-radius: 50%;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
-  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.85);
+  color: #fff;
+  background: linear-gradient(135deg, var(--av-a, #8e8e93), var(--av-b, #636366));
 }
 
-/* ── Phones: the cards overlap into a stack — each shows its title strip, the last one sits fully open. ── */
+/* ── Phones: one card after another (glass doesn't stack well, so no overlap). ── */
 @media (max-width: 640px) {
-  .tc-grid { display: flex; flex-direction: column; gap: 0; }
-  .tc-card {
-    min-height: 152px;
-    padding: 17px 18px 15px;
-    border-radius: 24px;
-    transform-origin: 50% 0;
-    transform: scale(calc(1 - var(--back, 0) * 0.014));
-    animation: tcDeal 680ms var(--spr) backwards;
-    animation-delay: calc(var(--ci, 0) * 55ms);
-  }
-  .tc-card + .tc-card { margin-top: -88px; }
-  /* A white rim between stacked cards in light mode; a soft shadow lifts each one off the last. */
-  .tc-card + .tc-card {
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 0 0 3px rgba(255, 255, 255, 0.85), 0 -12px 26px -14px rgba(0, 0, 0, 0.28);
-  }
-  [data-theme="dark"] .tc-card + .tc-card, :root:not([data-theme="light"]) .tc-card + .tc-card {
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 -12px 26px -12px rgba(0, 0, 0, 0.6);
-  }
-  .tc-card__title { font-size: 19px; -webkit-line-clamp: 1; }
-  .tc-card:last-child .tc-card__title { -webkit-line-clamp: 2; }
-  .tc-card:active { transform: scale(calc(1 - var(--back, 0) * 0.014)) translateY(-10px); transition-duration: 200ms; }
-  .tc-due { height: 26px; font-size: 12px; }
+  .tc-grid { display: flex; flex-direction: column; gap: 10px; }
+  .tc-card { grid-template-columns: 56px minmax(0, 1fr) 8px; gap: 12px; padding: 13px 14px 13px 12px; border-radius: 22px; min-height: 96px; }
+  .tc-face { width: 56px; height: 56px; border-radius: 17px; }
+  .tc-face svg { width: 60px; height: 60px; left: -2px; bottom: -12px; }
 }
-@keyframes tcDeal { from { opacity: 0; transform: translateY(70px) scale(0.94); } }
+
+/* ═══════════ Character wall: the crew peeking over a frosted ledge ═══════════ */
+.cw { --spr: cubic-bezier(0.32, 0.72, 0, 1); position: relative; padding-top: 118px; margin: 0 0 18px; }
+.cw-crew { position: absolute; left: 6px; right: 6px; top: 0; height: 138px; pointer-events: none; }
+.cw-mate {
+  position: absolute;
+  bottom: 0;
+  width: calc(150px * var(--h, 1));
+  max-width: 19%;
+  aspect-ratio: 1;
+  animation: cwPeek 760ms var(--spr) backwards;
+  animation-delay: calc(140ms + var(--i, 0) * 70ms);
+  pointer-events: auto;
+}
+.cw-mate svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 10px 12px rgba(30, 30, 60, 0.18)); transition: transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+.cw-mate:hover svg { transform: translateY(-8px); }
+.cw-mate .cl-eyes { transform-box: fill-box; transform-origin: center; animation: cwBlink 5.6s ease-in-out infinite; animation-delay: calc(var(--i, 0) * 0.9s); }
+.cw-ledge {
+  position: relative;
+  z-index: 2;
+  padding: 10px 12px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.55);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  backdrop-filter: blur(22px) saturate(170%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.85), inset 0 1px 0 #fff, 0 16px 34px -24px rgba(40, 50, 110, 0.4);
+}
+[data-theme="dark"] .cw-ledge, :root:not([data-theme="light"]) .cw-ledge {
+  background: rgba(44, 44, 52, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 18px 36px -22px rgba(0, 0, 0, 0.7);
+}
+.cw-ledge .tk-controls { margin: 0; }
+/* The hero's hands rest on the ledge, in front of the glass. */
+.cw-hands {
+  position: absolute;
+  z-index: 3;
+  top: 105px;
+  width: calc(150px * var(--h, 1));
+  max-width: 19%;
+  margin-left: 6px;
+  pointer-events: none;
+  animation: cwPeek 760ms var(--spr) backwards;
+  animation-delay: 280ms;
+}
+.cw-hands svg { display: block; width: 100%; height: auto; filter: drop-shadow(0 3px 4px rgba(20, 30, 90, 0.25)); }
+@keyframes cwPeek { from { transform: translateY(46px); opacity: 0; } }
+@keyframes cwBlink { 0%, 46%, 50%, 100% { transform: scaleY(1); } 48% { transform: scaleY(0.12); } }
+
+@media (max-width: 640px) {
+  .cw { padding-top: 84px; margin-bottom: 14px; }
+  .cw-crew { height: 98px; }
+  .cw-mate { width: calc(104px * var(--h, 1)); max-width: 22%; }
+  .cw-mate:nth-child(5) { display: none; }
+  .cw-hands { top: 75px; width: calc(104px * var(--h, 1)); max-width: 22%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cw-mate, .cw-hands, .cw-mate .cl-eyes { animation: none !important; }
+  .cw-mate svg, .tc-face svg { transition: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .tc-card, .cw-ledge { -webkit-backdrop-filter: none; backdrop-filter: none; --glass: var(--card-bg); }
+  .cw-ledge { background: var(--card-bg); }
+}
 
 /* ═══════════ Task view: tap a card to see it; Edit opens the full sheet ═══════════ */
 .tq { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px; }

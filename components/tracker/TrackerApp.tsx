@@ -28,6 +28,7 @@ import {
 import { CategoryEditor, CategoryMap, IconMap, MiniJourney, StatusTabs } from "./Categories";
 import { TaskSheet, type EmailSource, type TaskDraft } from "./TaskSheet";
 import { STACK_MAX, TaskRail, TaskStack } from "./TaskStack";
+import { Clay, CLAY_FOR, ClayWall } from "./Clay";
 import { CategoryCover, CoverHero } from "./Cover";
 import { SCENES } from "./Landscape";
 import { formatShort, ReminderPicker } from "./Reminders";
@@ -619,6 +620,10 @@ export function TrackerApp() {
           }
         }}
       >
+        <span className="tc-face" aria-hidden="true">
+          <Clay kind={CLAY_FOR[gradientOf(t).key] ?? "blob"} colour={mesh.mid} />
+        </span>
+        <div className="tc-body">
         <div className="tc-card__top">
           <h3 className="tc-card__title">{t.title}</h3>
           {when && <span className={`tc-due ${overdue ? "is-late" : soon ? "is-soon" : ""}`}>{when}</span>}
@@ -699,6 +704,8 @@ export function TrackerApp() {
             </span>
           )}
         </div>
+        </div>
+        <svg className="tc-chev" width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="M1.5 1.5 6.5 7l-5 5.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </article>
     );
   };
@@ -1517,16 +1524,20 @@ export function TrackerApp() {
           />
         )}
         {/* ── Status: just To do / In progress (Done lives in the sidebar) ── */}
-        {tab !== "done" && (
-          <div className="tk-controls">
-            <StatusTabs keys={["todo", "doing"]} value={tab} counts={tabCounts} onChange={(t) => { setTab(t); setShowOlder(false); }} />
-            {(activeFilters > 0 || query) && (
-              <button type="button" className="tk-chip tk-chip--clear" onClick={() => { setTimelineFilter(null); setTypeFilter(null); setQuery(""); }}>
-                Clear filters
-              </button>
-            )}
-          </div>
-        )}
+        {tab !== "done" && (() => {
+          const controls = (
+            <div className="tk-controls">
+              <StatusTabs keys={["todo", "doing"]} value={tab} counts={tabCounts} onChange={(t) => { setTab(t); setShowOlder(false); }} />
+              {(activeFilters > 0 || query) && (
+                <button type="button" className="tk-chip tk-chip--clear" onClick={() => { setTimelineFilter(null); setTypeFilter(null); setQuery(""); }}>
+                  Clear filters
+                </button>
+              )}
+            </div>
+          );
+          // The character wall sits over the list; category pages have their cover instead.
+          return view === "list" && !catFilter && !loading ? <ClayWall>{controls}</ClayWall> : controls;
+        })()}
 
         {/* ── Sections: one per timeline ── */}
         {loadError ? (
