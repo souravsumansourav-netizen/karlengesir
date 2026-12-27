@@ -32,6 +32,7 @@ import { Clay, CLAY_FOR, ClayWall } from "./Clay";
 import { CategoryCover, CoverHero } from "./Cover";
 import { SCENES } from "./Landscape";
 import { formatShort, ReminderPicker } from "./Reminders";
+import { InboxPanel, type InboxItem, type InboxState } from "./InboxPanel";
 import { TaskView } from "./TaskView";
 import { TodaySheet, type TodayEntry } from "./TodaySheet";
 import {
@@ -132,7 +133,7 @@ function sortTasks(list: TrackerTask[], status: TaskStatus, by: SortBy = "priori
 }
 
 type SheetState =
-  | { mode: "create"; draft: TaskDraft; email?: EmailSource | null }
+  | { mode: "create"; draft: TaskDraft; email?: EmailSource | null; inboxId?: string }
   | { mode: "edit"; task: TrackerTask };
 
 export function TrackerApp() {
@@ -143,6 +144,11 @@ export function TrackerApp() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [space, setSpace] = useState<TaskSpace>("shared");
   const [mailView, setMailView] = useState<EmailRef | null>(null);
+  /** Forwarded emails waiting to become tasks. */
+  const [inbox, setInbox] = useState<InboxState | null>(null);
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const [inboxChecking, setInboxChecking] = useState(false);
+  const [inboxBusy, setInboxBusy] = useState<string | null>(null);
   const [timelineFilter, setTimelineFilter] = useState<TaskTimeline | null>(null);
   const [typeFilter, setTypeFilter] = useState<TaskType | null>(null);
   const [query, setQuery] = useState("");
@@ -188,6 +194,7 @@ export function TrackerApp() {
         api<{ today: string; items: TodayItem[] }>("/api/tracker/today").catch(() => null),
         api<{ items: TaskReminder[] }>("/api/tracker/reminders").catch(() => null),
       ]);
+      api<InboxState>("/api/tracker/inbox").then(setInbox).catch(() => {});
       setMe(d.me);
       setTasks(d.tasks);
       if (c) setCategories(c.categories);
@@ -822,7 +829,7 @@ export function TrackerApp() {
     window.setTimeout(() => setFresh((f) => (f === id ? null : f)), 1200);
   };
 
-  const create = async (draft: TaskDraft, email?: EmailSource | null) => {
+  const create = async (draft: TaskDraft, email?: EmailSource | null, inboxId?: string) => {
     try {
       const { task } = await api<{ task: TrackerTask }>("/api/tracker/tasks", {
         method: "POST",
@@ -839,6 +846,10 @@ export function TrackerApp() {
         }
       }
       setTasks((list) => [saved, ...list]);
+      if (inboxId) {
+        setInbox((b) => (b ? { ...b, items: b.items.filter((x) => x.id !== inboxId) } : b));
+        api(`/api/tracker/inbox/${inboxId}`, { method: "PATCH", body: JSON.stringify({ status: "added", taskId: saved.id }) }).catch(() => {});
+      }
       if (draft.space !== space) chooseSpace(draft.space);
       flash(saved.id);
       toast.success("Task added");
@@ -897,7 +908,7 @@ export function TrackerApp() {
     }
   };
 
-  const importEmail = async (file: File) => {
+  const importEmail = async (file: File, inboxId?: string) => {
     if (file.size > EMAIL_MAX_BYTES) {
       toast.error("That email is larger than 20 MB.");
       return;
@@ -917,11 +928,78 @@ export function TrackerApp() {
           description: mail.text,
         }),
         email: { file: named, from: mail.from, date: mail.date },
+        inboxId,
       });
     } catch (err) {
       toast.error(err instanceof EmailFormatError ? err.message : "Couldn't read that email.");
     }
   };
+
+  /* ── Inbox: forwarded emails ── */
+  const loadInbox = () => api<InboxState>("/api/tracker/inbox").then(setInbox).catch(() => {});
+  const checkMail = async (quiet = false) => {
+    setInboxChecking(true);
+    try {
+      const r = await api<{ added: number; skipped?: string }>("/api/tracker/inbox/check", { method: "POST" });
+      await loadInbox();
+      if (!quiet && !r.skipped) toast.success(r.added ? `${r.added} new ${r.added === 1 ? "email" : "emails"}` : "No new emails");
+    } catch (err) {
+      if (!quiet) toast.error(err instanceof Error ? err.message : "Couldn't check the inbox");
+    } finally {
+      setInboxChecking(false);
+    }
+  };
+  const openInbox = () => {
+    setInboxOpen(true);
+    if (inbox?.configured !== false) checkMail(true);
+  };
+  const inboxFile = async (it: InboxItem) => {
+    const res = await fetch(`/api/tracker/inbox/${it.id}/eml`);
+    if (!res.ok) throw new Error("Couldn't open that email.");
+    const name = `${(it.subject || "email").replace(/[\\/:*?"<>|]/g, "_").slice(0, 80)}.eml`;
+    return new File([await res.blob()], name, { type: "message/rfc822" });
+  };
+  const addFromInbox = async (it: InboxItem) => {
+    setInboxBusy(it.id);
+    try {
+      const file = await inboxFile(it);
+      setInboxOpen(false);
+      await importEmail(file, it.id);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't open that email.");
+    } finally {
+      setInboxBusy(null);
+    }
+  };
+  const readFromInbox = async (it: InboxItem) => {
+    setInboxBusy(it.id);
+    try {
+      setMailView({ kind: "file", file: await inboxFile(it) });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't open that email.");
+    } finally {
+      setInboxBusy(null);
+    }
+  };
+  const dismissFromInbox = (it: InboxItem) => {
+    const before = inbox;
+    setInbox((b) => (b ? { ...b, items: b.items.filter((x) => x.id !== it.id) } : b));
+    api(`/api/tracker/inbox/${it.id}`, { method: "PATCH", body: JSON.stringify({ status: "dismissed" }) })
+      .then(() => toast.success("Dismissed"))
+      .catch(() => {
+        setInbox(before);
+        toast.error("Couldn't dismiss that email.");
+      });
+  };
+
+  // Opened from an inbox notification (/tracker?inbox=1).
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("inbox") !== "1") return;
+    url.searchParams.delete("inbox");
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    setInboxOpen(true);
+  }, []);
 
   // Opened from a reminder (/tracker?task=…): show that task once the list has loaded.
   const deepLinked = useRef(false);
@@ -1325,8 +1403,15 @@ export function TrackerApp() {
             )}
           </div>
           <div className="tk-head__actions">
-            <button type="button" className="tk-tool" onClick={() => emailInput.current?.click()} title="Import an Outlook email (.eml)" aria-label="Import email">
+            <button
+              type="button"
+              className="tk-tool tk-tool--inbox"
+              onClick={openInbox}
+              title="Inbox: forwarded emails"
+              aria-label={`Inbox${inbox?.items.length ? `, ${inbox.items.length} new` : ""}`}
+            >
               <IconMail size={16} />
+              {!!inbox?.items.length && <span className="tk-badge">{inbox.items.length > 9 ? "9+" : inbox.items.length}</span>}
             </button>
             {!(isPhone && phoneView === "today") && (<>
             {catFilter && (
@@ -1732,6 +1817,23 @@ export function TrackerApp() {
         </>
       )}
 
+      {inboxOpen && (
+        <InboxPanel
+          state={inbox}
+          checking={inboxChecking}
+          busyId={inboxBusy}
+          onCheck={() => checkMail()}
+          onAdd={addFromInbox}
+          onView={readFromInbox}
+          onDismiss={dismissFromInbox}
+          onImportFile={() => {
+            setInboxOpen(false);
+            emailInput.current?.click();
+          }}
+          onClose={() => setInboxOpen(false)}
+        />
+      )}
+
       {sheet && (
         <TaskSheet
           key={sheet.mode === "edit" ? sheet.task.id : `new-${sheet.email?.file.name || ""}`}
@@ -1757,7 +1859,7 @@ export function TrackerApp() {
           categories={categories}
           onClose={() => setSheet(null)}
           onSave={async (draft) => {
-            if (sheet.mode === "create") return create(draft, sheet.email);
+            if (sheet.mode === "create") return create(draft, sheet.email, sheet.inboxId);
             const t = sheet.task;
             const patch: Partial<TaskDraft> = {};
             (Object.keys(draft) as (keyof TaskDraft)[]).forEach((k) => {

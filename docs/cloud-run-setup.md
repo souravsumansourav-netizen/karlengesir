@@ -170,3 +170,26 @@ Open **Cloud Scheduler** → **Create job**:
 
 Click **Create**, then **Force run** once: you should see a 200. A retried run never sends
 the same reminder twice.
+
+## Tracker: forward emails into an inbox (dedicated Gmail)
+
+People forward emails to one Gmail address. When someone opens the Tracker **Inbox** (the ✉ button) or presses **Check now**, the app reads that Gmail straight away, files each email under the person who forwarded it, and archives it. There is no scheduled job. **Add as task** opens the task sheet pre-filled, with the original email attached.
+
+Only emails sent from a registered full-access user's own address are accepted, and Gmail must confirm the sender is genuine (DMARC/DKIM/SPF), so nobody can fake a colleague's address. Everything else goes to that Gmail's Trash.
+
+1. **Supabase:** run `supabase/tracker-inbox.sql` in the SQL Editor.
+2. **Create the Gmail account** (for example `yourteam.tracker@gmail.com`). Use it only for this.
+3. **Turn on 2-Step Verification** for that account: Google Account → Security → 2-Step Verification.
+4. **Create an app password:** Google Account → Security → 2-Step Verification → App passwords (or go to myaccount.google.com/apppasswords). Name it "FileShare Tracker". Google shows a 16-letter password once. Do not paste it anywhere except Cloud Run.
+5. **IMAP:** in Gmail → Settings → See all settings → Forwarding and POP/IMAP, make sure IMAP is enabled (it is on by default for new accounts).
+6. **Cloud Run** → service `karlengesir` → Edit & deploy new revision → Variables & Secrets, add:
+   - `TRACKER_MAIL_USER` = the Gmail address
+   - `TRACKER_MAIL_APP_PASSWORD` = the app password (better as a Secret Manager secret)
+   Deploy.
+7. **Test:** forward any email from your work address to the Gmail address, open the Tracker, click ✉ and press **Check now**.
+
+Notes:
+- The email must come *from* the same address you sign in to FileShare with.
+- In Outlook, plain **Forward** works; **Forward as attachment** keeps the original perfectly (the app uses the attached email).
+- Up to 25 emails are read per check (press Check now again for more); anything larger than 20 MB is skipped.
+- Check your company's policy on forwarding internal mail to an outside account.
