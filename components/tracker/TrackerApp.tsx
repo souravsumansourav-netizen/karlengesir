@@ -498,17 +498,11 @@ export function TrackerApp() {
     toggleDone(t);
   };
 
-  /** Card colours: a chosen gradient wins, else the category's colour, else the timeline's. */
+  /** Card colours: the same gradient as the stacked cards (a chosen colour, else the timeline's). */
   const tileColours = (t: TrackerTask): { from: string; to: string; ink: "dark" | "light" } => {
-    const c = catOf(t);
-    const hex = c !== "none" ? spaceCats.find((x) => x.id === c)?.color : null;
-    if (t.gradient || !hex || !/^#[0-9a-f]{6}$/i.test(hex)) {
-      const g = gradientOf(t);
-      return { from: g.from, to: g.to, ink: g.ink };
-    }
-    const n = parseInt(hex.slice(1), 16);
-    const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
-    return { from: `color-mix(in srgb, ${hex} 62%, #fff)`, to: hex, ink: lum > 0.62 ? "dark" : "light" };
+    if (t.status === "done") return { from: "#d8d8de", to: "#9a9aa2", ink: "light" };
+    const g = gradientOf(t);
+    return { from: g.from, to: g.to, ink: g.ink };
   };
 
   const dueWords = (t: TrackerTask, long = false) => {
@@ -532,7 +526,7 @@ export function TrackerApp() {
     const isDone = t.status === "done";
     const overdue = !isDone && d !== null && d < 0;
     const soon = !isDone && d !== null && d >= 0 && d <= 1;
-    const g = isDone ? { from: "#d6d6dc", to: "#8e8e96", ink: "light" as const } : tileColours(t);
+    const g = tileColours(t);
     const cid = catOf(t);
     const cat = cid !== "none" ? catInfo(cid) : null;
     const ms = t.milestones ?? [];
@@ -566,7 +560,11 @@ export function TrackerApp() {
           {when && <span className={`tc-due ${overdue ? "is-late" : soon ? "is-soon" : ""}`}>{when}</span>}
         </div>
         <p className="tc-card__eyebrow">
-          {cat && <span>{cat.name}</span>}
+          {cat && (
+            <span className="tc-cat" style={{ ["--cat" as string]: cat.color }}>
+              {cat.name}
+            </span>
+          )}
           <span>{typeLabel(t.type)}</span>
         </p>
         <div className="tc-card__foot">
@@ -1560,7 +1558,7 @@ export function TrackerApp() {
           key={peekTask.id}
           task={peekTask}
           origin={peek}
-          colours={peekTask.status === "done" ? { from: "#d6d6dc", to: "#8e8e96", ink: "light" } : tileColours(peekTask)}
+          colours={tileColours(peekTask)}
           category={catOf(peekTask) !== "none" ? catInfo(catOf(peekTask)) ?? null : null}
           typeName={typeLabel(peekTask.type)}
           timeline={TIMELINES.find((x) => x.key === peekTask.timeline)}
