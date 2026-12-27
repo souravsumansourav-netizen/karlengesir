@@ -23,10 +23,10 @@ import {
   type TodayItem,
   type TrackerTask,
 } from "@/lib/tracker/types";
-import { BUDDY_NAME, BUDDY_OF, BuddyFace, ClapRabbit, IconPaw } from "./Buddies";
 import { CategoryEditor, CategoryMap, IconMap, MiniJourney, StatusTabs } from "./Categories";
 import { TaskSheet, type EmailSource, type TaskDraft } from "./TaskSheet";
 import { STACK_MAX, TaskRail, TaskStack } from "./TaskStack";
+import { TaskView } from "./TaskView";
 import { TodaySheet, type TodayEntry } from "./TodaySheet";
 import {
   IconApps,
@@ -47,7 +47,6 @@ import {
   IconList,
   IconChevron,
   IconFolder,
-  IconAlert,
   IconCalendarAlert,
   IconDoneCircle,
   IconFilter,
@@ -147,12 +146,8 @@ export function TrackerApp() {
   const [menu, setMenu] = useState<"sort" | "view" | "filter" | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [navOpen, setNavOpen] = useState(false);
-  /** List view: the one row whose milestone checklist is open. */
-  const [msOpen, setMsOpen] = useState<string | null>(null);
-  /** Buddies: little animal faces in list view (each person can turn them off). */
-  const [buddies, setBuddies] = useState(true);
-  const [claps, setClaps] = useState<{ id: number; x: number; y: number }[]>([]);
-  const [hop, setHop] = useState<string | null>(null);
+  /** The task open in the read-only view (tap a card); Edit opens the full sheet. */
+  const [peek, setPeek] = useState<{ id: string; x: number; y: number } | null>(null);
   /** Phones get a calm Today home; "All" shows the full list. */
   const [isPhone, setIsPhone] = useState(false);
   const [phoneView, setPhoneView] = useState<"today" | "all">("today");
@@ -191,7 +186,6 @@ export function TrackerApp() {
       if (saved === "shared" || saved === "private") setSpace(saved);
       const v = localStorage.getItem("tk-view");
       if (v === "stack" || v === "list") setView(v);
-      if (localStorage.getItem("tk-buddies") === "off") setBuddies(false);
       const so = localStorage.getItem("tk-sort");
       if (so === "priority" || so === "due" || so === "newest") setSortBy(so);
     } catch {
@@ -314,6 +308,7 @@ export function TrackerApp() {
   const toggleDone = (t: TrackerTask) => update(t.id, { status: t.status === "done" ? "doing" : "done" }).catch(() => {});
 
   /* ── derived ── */
+  const peekTask = peek ? tasks.find((t) => t.id === peek.id) ?? null : null;
   const inSpace = useMemo(
     () => tasks.filter((t) => (space === "shared" ? t.space === "shared" : t.space === "private" && t.owner_id === me?.id)),
     [tasks, space, me]
@@ -375,17 +370,6 @@ export function TrackerApp() {
 
   const people = useMemo(() => [...new Set(tasks.map((t) => t.owner_id).concat(me ? [me.id] : []))].sort(), [tasks, me]);
   const colourOf = (id: string) => avatarStyle(people.indexOf(id));
-
-  /** List rows take their category's colour (a chosen card colour still wins), so the list isn't one shade. */
-  const rowColours = (t: TrackerTask) => {
-    const c = catOf(t);
-    const hex = c !== "none" ? spaceCats.find((x) => x.id === c)?.color : null;
-    if (t.gradient || !hex) {
-      const g = gradientOf(t);
-      return { from: g.from, to: g.to };
-    }
-    return { from: `color-mix(in srgb, ${hex} 50%, #fff)`, to: hex };
-  };
 
   /** One frosted card: details on a light, frosted top; the task's colour fills the bottom. */
   const renderCard = (t: TrackerTask, isFront: boolean) => {
@@ -496,147 +480,124 @@ export function TrackerApp() {
     );
   };
 
-  /** List view: one frosted row per task, tinted with the card's colour. */
-  /** Rabbit pops out of the row's buddy and claps. */
-  const clapAt = (row: Element | null) => {
-    if (!buddies || !row) return;
-    const b = (row.querySelector(".tl-buddy") ?? row).getBoundingClientRect();
-    setClaps((c) => [...c, { id: Date.now() + Math.random(), x: b.left + b.width / 2, y: b.top + b.height / 2 }]);
+  /** Done: a quick pulse on the tick and a short tap on phones. */
+  const celebrate = (el?: Element | null) => {
+    if (el instanceof HTMLElement) {
+      el.classList.remove("is-pop");
+      void el.offsetWidth;
+      el.classList.add("is-pop");
+    }
     try {
-      navigator.vibrate?.([10, 70, 10, 70, 10]);
+      navigator.vibrate?.(12);
     } catch {
       /* not supported */
     }
   };
-  const hopBuddy = (id: string) => {
-    if (!buddies) return;
-    setHop(null);
-    requestAnimationFrame(() => setHop(id));
-    window.setTimeout(() => setHop((h) => (h === id ? null : h)), 700);
-  };
-  /** Tick a milestone from the list: hop for a step, clap when it finishes the task. */
-  const tickFromRow = (t: TrackerTask, milestoneId: string, row: Element | null) => {
-    const ms = t.milestones.map((m) => (m.id === milestoneId ? { ...m, done: !m.done } : m));
-    const finishing = t.status !== "done" && statusFromMilestones(ms, t.status) === "done";
-    const ticking = !t.milestones.find((m) => m.id === milestoneId)?.done;
-    if (finishing) clapAt(row);
-    else if (ticking) hopBuddy(t.id);
-    toggleMilestone(t, milestoneId);
+  const markDone = (t: TrackerTask, el?: Element | null) => {
+    if (t.status !== "done") celebrate(el);
+    toggleDone(t);
   };
 
-  const renderRow = (t: TrackerTask, ri: number) => {
+  /** Card colours: a chosen gradient wins, else the category's colour, else the timeline's. */
+  const tileColours = (t: TrackerTask): { from: string; to: string; ink: "dark" | "light" } => {
+    const c = catOf(t);
+    const hex = c !== "none" ? spaceCats.find((x) => x.id === c)?.color : null;
+    if (t.gradient || !hex || !/^#[0-9a-f]{6}$/i.test(hex)) {
+      const g = gradientOf(t);
+      return { from: g.from, to: g.to, ink: g.ink };
+    }
+    const n = parseInt(hex.slice(1), 16);
+    const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+    return { from: `color-mix(in srgb, ${hex} 62%, #fff)`, to: hex, ink: lum > 0.62 ? "dark" : "light" };
+  };
+
+  const dueWords = (t: TrackerTask, long = false) => {
+    if (!t.due_date) return null;
+    const d = daysFromToday(t.due_date);
+    if (t.status === "done") return long ? `Was due ${friendlyDate(t.due_date)}` : friendlyDate(t.due_date);
+    if (d < 0) return long ? `Overdue by ${-d} ${-d === 1 ? "day" : "days"} · was due ${friendlyDate(t.due_date)}` : `Overdue ${-d}d`;
+    if (d === 0) return "Due today";
+    if (d === 1) return long ? "Due tomorrow" : "Tomorrow";
+    return long ? `Due ${friendlyDate(t.due_date)} · in ${d} days` : friendlyDate(t.due_date);
+  };
+
+  const openPeek = (t: TrackerTask, el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    setPeek({ id: t.id, x: r.left + r.width / 2, y: r.top + r.height / 2 });
+  };
+
+  /** One task card: medium height on desktop (two a row); on phones they overlap into a stack. */
+  const renderTile = (t: TrackerTask, i: number, n: number) => {
     const d = t.due_date ? daysFromToday(t.due_date) : null;
-    const overdue = t.status !== "done" && d !== null && d < 0;
-    const soon = t.status !== "done" && d !== null && d >= 0 && d <= 1;
-    const g = rowColours(t);
-    const doneMs = t.milestones?.filter((m) => m.done).length ?? 0;
-    const cat = !catFilter ? catInfo(catOf(t)) : null;
-    const onToday = todayIds.has(t.id);
-    const open = () => setSheet({ mode: "edit", task: t });
+    const isDone = t.status === "done";
+    const overdue = !isDone && d !== null && d < 0;
+    const soon = !isDone && d !== null && d >= 0 && d <= 1;
+    const g = isDone ? { from: "#d6d6dc", to: "#8e8e96", ink: "light" as const } : tileColours(t);
+    const cid = catOf(t);
+    const cat = cid !== "none" ? catInfo(cid) : null;
     const ms = t.milestones ?? [];
+    const doneMs = ms.filter((m) => m.done).length;
     const next = ms.find((m) => !m.done);
-    const expanded = msOpen === t.id && ms.length > 0;
+    const onToday = todayIds.has(t.id);
+    const when = dueWords(t);
     return (
-      <div
+      <article
         key={t.id}
-        className={`tl-row ${t.status === "done" ? "is-done" : ""} ${fresh === t.id ? "is-fresh" : ""} ${expanded ? "is-open" : ""}`}
-        style={{ ["--g-from" as string]: g.from, ["--g-to" as string]: g.to, ["--ri" as string]: Math.min(ri, 10) }}
+        className={`tc-card tc-ink--${g.ink} ${isDone ? "is-done" : ""} ${overdue ? "is-late" : ""} ${fresh === t.id ? "is-fresh" : ""}`}
+        style={{
+          ["--g-from" as string]: g.from,
+          ["--g-to" as string]: g.to,
+          ["--ci" as string]: Math.min(i, 10),
+          ["--back" as string]: Math.min(n - 1 - i, 6),
+        }}
         role="button"
         tabIndex={0}
-        aria-label={`${t.title}. Open`}
-        onClick={open}
+        aria-label={`${t.title}. ${cat ? `${cat.name}, ` : ""}${typeLabel(t.type)}${when ? `, ${dueWords(t, true)}` : ""}. View task`}
+        onClick={(e) => openPeek(t, e.currentTarget)}
         onKeyDown={(e) => {
-          if (e.target !== e.currentTarget) return;
-          if (e.key === "Enter" || e.key === " ") {
+          if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
             e.preventDefault();
-            open();
+            openPeek(t, e.currentTarget);
           }
         }}
       >
-        <button
-          type="button"
-          className={`tk-check ${t.status === "done" ? "is-on" : ""}`}
-          aria-label={t.status === "done" ? "Mark not done" : "Mark done"}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (t.status !== "done") clapAt(e.currentTarget.closest(".tl-row"));
-            update(t.id, { status: t.status === "done" ? "doing" : "done" }).catch(() => {});
-          }}
-        >
-          <IconCheck size={13} />
-        </button>
-        {buddies && (
-          <span className={`tl-buddy ${hop === t.id ? "is-hop" : ""}`} title={BUDDY_NAME[BUDDY_OF[t.type]]}>
-            <BuddyFace kind={BUDDY_OF[t.type]} mood={t.status === "done" ? "sleep" : "awake"} />
-          </span>
-        )}
-        <div className="tl-row__text">
-          <b>{t.title}</b>
-          {t.description && <small>{t.description}</small>}
-          {ms.length > 0 && (
-            <div className="tl-track" aria-label={`${doneMs} of ${ms.length} milestones done`}>
-              <span className="tl-track__dots" aria-hidden="true">
-                {ms.map((m) => (
+        <div className="tc-card__top">
+          <h3 className="tc-card__title">{t.title}</h3>
+          {when && <span className={`tc-due ${overdue ? "is-late" : soon ? "is-soon" : ""}`}>{when}</span>}
+        </div>
+        <p className="tc-card__eyebrow">
+          {cat && <span>{cat.name}</span>}
+          <span>{typeLabel(t.type)}</span>
+        </p>
+        <div className="tc-card__foot">
+          <button
+            type="button"
+            className={`tc-check ${isDone ? "is-on" : ""}`}
+            aria-label={isDone ? "Mark not done" : "Mark done"}
+            onClick={(e) => {
+              e.stopPropagation();
+              markDone(t, e.currentTarget);
+            }}
+          >
+            <IconCheck size={13} />
+          </button>
+          {ms.length > 0 ? (
+            <span className="tc-track" aria-label={`${doneMs} of ${ms.length} steps done`}>
+              <span className="tc-track__dots" aria-hidden="true">
+                {ms.slice(0, 8).map((m) => (
                   <i key={m.id} className={m.done ? "is-done" : m === next ? "is-next" : ""} />
                 ))}
               </span>
-              <button
-                type="button"
-                className="tl-track__count"
-                aria-expanded={expanded}
-                aria-label={`${doneMs} of ${ms.length} milestones. ${expanded ? "Hide" : "Show"} checklist`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setMsOpen((id) => (id === t.id ? null : t.id));
-                }}
-              >
-                {doneMs}/{ms.length}
-                <IconChevron size={11} className="tl-track__chev" />
-              </button>
-              <span className="tl-track__next">
-                {next ? (
-                  <>
-                    Next: <b title={next.title}>{next.title}</b>
-                  </>
-                ) : (
-                  "All milestones done"
-                )}
-              </span>
-              {next && t.status !== "done" && (
-                <button
-                  type="button"
-                  className="tl-track__tick"
-                  aria-label={`Mark “${next.title}” done`}
-                  title={`Mark “${next.title}” done`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    tickFromRow(t, next.id, e.currentTarget.closest(".tl-row"));
-                  }}
-                >
-                  <IconCheck size={12} /> Tick
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-        <div className="tl-row__meta">
-          {cat && (
-            <span className="tl-tag tl-tag--cat" style={{ ["--cat" as string]: cat.color }}>
-              <span className="tl-tag__dot" />
-              {cat.name}
+              {doneMs}/{ms.length}
             </span>
+          ) : (
+            <span className="tc-track tc-track--none">{isDone ? "Done" : "No steps"}</span>
           )}
-          {!buddies && <span className="tl-tag">{typeLabel(t.type)}</span>}
-          {t.due_date && (overdue || soon) && (
-            <span className={`tl-tag tl-tag--due ${overdue ? "is-overdue" : soon ? "is-soon" : ""}`}>
-              {overdue ? <IconAlert size={12} /> : <IconCalendar size={12} />}
-              {overdue ? `Overdue · ${-d!} ${-d! === 1 ? "day" : "days"}` : friendlyDate(t.due_date)}
-            </span>
-          )}
+          <span className="tk-grow" />
           {t.has_email && (
             <button
               type="button"
-              className="tl-icon"
+              className="tc-icon"
               title={t.email_from ? `Open email from ${t.email_from}` : "Open the original email"}
               aria-label="Open the original email"
               onClick={(e) => {
@@ -647,10 +608,10 @@ export function TrackerApp() {
               <IconMail size={14} />
             </button>
           )}
-          {todayReady && (t.status !== "done" || onToday) && (
+          {todayReady && (!isDone || onToday) && (
             <button
               type="button"
-              className={`tf-today tl-today ${onToday ? "is-on" : ""}`}
+              className={`tc-icon tc-today ${onToday ? "is-on" : ""}`}
               aria-pressed={onToday}
               aria-label={onToday ? "Remove from Today" : "Add to Today"}
               title={onToday ? "On your Today list — tap to remove" : "Add to Today"}
@@ -664,36 +625,12 @@ export function TrackerApp() {
             </button>
           )}
           {space === "shared" && t.owner_name && (
-            <span className="tk-avatar tk-avatar--sm" title={`Added by ${t.owner_name}`} style={colourOf(t.owner_id)}>
+            <span className="tc-avatar" title={`Added by ${t.owner_name}`} style={colourOf(t.owner_id)}>
               {t.owner_name.slice(0, 1).toUpperCase()}
             </span>
           )}
         </div>
-        {ms.length > 0 && (
-          <div className="tl-ms" inert={!expanded} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-            <div className="tl-ms__inner">
-              <ol className="tl-ms__list" aria-label={`Milestones for ${t.title}`}>
-                {ms.map((m, mi) => (
-                  <li key={m.id} className={`tl-ms__item ${m.done ? "is-done" : ""} ${m === next ? "is-next" : ""}`} style={{ ["--mi" as string]: mi }}>
-                    <button
-                      type="button"
-                      role="checkbox"
-                      aria-checked={m.done}
-                      className="tl-ms__check"
-                      onClick={(e) => tickFromRow(t, m.id, e.currentTarget.closest(".tl-row"))}
-                    >
-                      <IconCheck size={11} />
-                    </button>
-                    <span className="tl-ms__title">{m.title}</span>
-                    {m.done && m.done_on && <span className="tl-ms__when">Ticked {friendlyDate(m.done_on).replace(/^(Today|Yesterday)$/, (w) => w.toLowerCase())}</span>}
-                    {!m.done && m === next && <span className="tl-ms__when tl-ms__when--next">Next</span>}
-                  </li>
-                ))}
-              </ol>
-            </div>
-          </div>
-        )}
-      </div>
+      </article>
     );
   };
 
@@ -719,73 +656,6 @@ export function TrackerApp() {
       { key: "late", label: "Overdue", list: late },
       { key: "day", label: isNow ? "Today" : dayName, list: planned },
     ].filter((g) => g.list.length);
-    let ci = 0;
-
-    const card = (t: TrackerTask) => {
-      const g = rowColours(t);
-      const d = t.due_date ? daysFromToday(t.due_date) : null;
-      const isDone = t.status === "done";
-      const cat = catInfo(catOf(t));
-      const ms = t.milestones ?? [];
-      const when =
-        d === null ? null : d < 0 ? `Overdue · ${-d} ${-d === 1 ? "day" : "days"}` : d === 0 ? "Due today" : d === 1 ? "Tomorrow" : friendlyDate(t.due_date!);
-      return (
-        <div
-          key={t.id}
-          className={`th-card ${isDone ? "is-done" : ""} ${d !== null && d < 0 && !isDone ? "is-late" : ""}`}
-          style={{ ["--g-from" as string]: g.from, ["--g-to" as string]: g.to, ["--ci" as string]: Math.min(ci++, 10) }}
-          role="button"
-          tabIndex={0}
-          aria-label={`${t.title}. Open`}
-          onClick={() => setSheet({ mode: "edit", task: t })}
-          onKeyDown={(e) => {
-            if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
-              e.preventDefault();
-              setSheet({ mode: "edit", task: t });
-            }
-          }}
-        >
-          <button
-            type="button"
-            className={`tk-check th-check ${isDone ? "is-on" : ""}`}
-            aria-label={isDone ? "Mark not done" : "Mark done"}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (!isDone) clapAt(e.currentTarget.closest(".th-card"));
-              update(t.id, { status: isDone ? "doing" : "done" }).catch(() => {});
-            }}
-          >
-            <IconCheck size={14} />
-          </button>
-          <div className="th-card__text">
-            <b>{t.title}</b>
-            <span className="th-card__meta">
-              {cat && catOf(t) !== "none" && (
-                <span className="th-card__cat" style={{ ["--cat" as string]: cat.color }}>
-                  {cat.name}
-                </span>
-              )}
-              {when && <span className={d !== null && d < 0 && !isDone ? "is-late" : ""}>{when}</span>}
-              {ms.length > 0 && (
-                <span>
-                  {ms.filter((m) => m.done).length}/{ms.length} steps
-                </span>
-              )}
-            </span>
-          </div>
-          {buddies ? (
-            <span className="tl-buddy th-buddy" aria-hidden="true">
-              <BuddyFace kind={BUDDY_OF[t.type]} mood={isDone ? "sleep" : "awake"} size={44} />
-            </span>
-          ) : (
-            <span className="th-buddy th-buddy--plain" aria-hidden="true">
-              <IconFolder size={22} />
-            </span>
-          )}
-        </div>
-      );
-    };
-
     return (
       <div className="th-home">
         <div className="th-week" role="tablist" aria-label="This week">
@@ -833,17 +703,12 @@ export function TrackerApp() {
         {groups.map((g) => (
           <section key={g.key} className={`th-group th-group--${g.key}`} aria-label={g.label}>
             {groups.length > 1 && <p className="th-group__label">{g.label}</p>}
-            <div className="th-list">{g.list.map(card)}</div>
+            <div className="tc-grid">{g.list.map((t, i) => renderTile(t, i, g.list.length))}</div>
           </section>
         ))}
 
         {total === 0 && (
           <div className="tv-empty th-empty">
-            {buddies && (
-              <span className="tv-empty__buddy">
-                <BuddyFace kind="redpanda" mood="happy" size={72} />
-              </span>
-            )}
             <h2>{isNow ? "A calm day" : `Nothing due ${dayName}`}</h2>
             <p>{isNow ? "Pick a few tasks to focus on today." : "Enjoy the space — or plan something."}</p>
           </div>
@@ -993,13 +858,6 @@ export function TrackerApp() {
       toast.error(err instanceof EmailFormatError ? err.message : "Couldn't read that email.");
     }
   };
-
-  useEffect(() => {
-    if (!msOpen) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !sheet && setMsOpen(null);
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [msOpen, sheet]);
 
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 640px)");
@@ -1323,21 +1181,6 @@ export function TrackerApp() {
             </span>
           )}
           <span className="tk-side__me">{me?.name}</span>
-          <button
-            type="button"
-            className={`tk-iconbtn tk-buddytoggle ${buddies ? "is-on" : ""}`}
-            aria-pressed={buddies}
-            aria-label="Buddies"
-            title={buddies ? "Buddies on" : "Buddies off"}
-            onClick={() => {
-              setBuddies((b) => {
-                remember("tk-buddies", b ? "off" : "on");
-                return !b;
-              });
-            }}
-          >
-            <IconPaw />
-          </button>
           <button type="button" className="tk-iconbtn" onClick={toggle} aria-label="Toggle theme" title="Light / dark">
             {theme === "dark" ? <IconSun /> : <IconMoon />}
           </button>
@@ -1457,7 +1300,6 @@ export function TrackerApp() {
                           aria-pressed={typeFilter === t.key}
                           onClick={() => setTypeFilter((f) => (f === t.key ? null : t.key))}
                         >
-                          {buddies && <BuddyFace kind={BUDDY_OF[t.key]} size={18} />}
                           {t.label}
                         </button>
                       ))}
@@ -1656,7 +1498,7 @@ export function TrackerApp() {
                   </header>
                   {!shut &&
                     (view === "list" ? (
-                      <div className="tl-list">{g.list.map((t, ri) => renderRow(t, ri))}</div>
+                      <div className="tc-grid">{g.list.map((t, ri) => renderTile(t, ri, g.list.length))}</div>
                     ) : (
                       <div className={`tf-body ${g.list.length > STACK_MAX ? "has-rail" : ""}`}>
                         <TaskStack items={g.list.slice(0, STACK_MAX)} render={renderCard} focusId={fresh} label={`${g.name} tasks`} />
@@ -1674,11 +1516,6 @@ export function TrackerApp() {
 
             {!sections.length && (
               <div className="tv-empty">
-                {buddies && (
-                  <span className="tv-empty__buddy">
-                    <BuddyFace kind="redpanda" mood={tab === "todo" && !filtersOn && !catFilter && !dueFilter ? "happy" : "sleep"} size={72} />
-                  </span>
-                )}
                 <h2>{tab === "done" ? "Nothing finished yet" : tab === "doing" ? "Nothing in progress" : "Nothing to do"}</h2>
                 <p>
                   {filtersOn || catFilter || dueFilter
@@ -1718,9 +1555,29 @@ export function TrackerApp() {
         </button>
       )}
 
-      {claps.map((c) => (
-        <ClapRabbit key={c.id} x={c.x} y={c.y} onDone={() => setClaps((l) => l.filter((k) => k.id !== c.id))} />
-      ))}
+      {peekTask && peek && (
+        <TaskView
+          key={peekTask.id}
+          task={peekTask}
+          origin={peek}
+          colours={peekTask.status === "done" ? { from: "#d6d6dc", to: "#8e8e96", ink: "light" } : tileColours(peekTask)}
+          category={catOf(peekTask) !== "none" ? catInfo(catOf(peekTask)) ?? null : null}
+          typeName={typeLabel(peekTask.type)}
+          timeline={TIMELINES.find((x) => x.key === peekTask.timeline)}
+          due={dueWords(peekTask, true)}
+          late={peekTask.status !== "done" && !!peekTask.due_date && daysFromToday(peekTask.due_date) < 0}
+          owner={space === "shared" ? peekTask.owner_name : null}
+          today={todayReady && (peekTask.status !== "done" || todayIds.has(peekTask.id)) ? { on: todayIds.has(peekTask.id), toggle: (el) => (todayIds.has(peekTask.id) ? removeToday(peekTask) : addToday(peekTask, el)) } : null}
+          onMail={peekTask.has_email ? () => setMailView({ kind: "task", taskId: peekTask.id, name: peekTask.email_name || "email.eml" }) : undefined}
+          onTick={(id) => toggleMilestone(peekTask, id)}
+          onDone={(el) => markDone(peekTask, el)}
+          onEdit={() => {
+            setPeek(null);
+            setSheet({ mode: "edit", task: peekTask });
+          }}
+          onClose={() => setPeek(null)}
+        />
+      )}
 
       {fileOver && (
         <div className="tk-dropzone" aria-hidden="true">
