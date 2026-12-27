@@ -1159,3 +1159,133 @@ html.has-tabbar .tk-fab { bottom: calc(var(--tab-offset) + 4px); }
 @media (prefers-reduced-motion: reduce) {
   .tr-rem__chip, .tr-rem__panel { animation: none !important; }
 }
+
+/* ═══════════ Covers: a landscape with one big word (category page, phone Today) ═══════════ */
+.cv {
+  --spr: cubic-bezier(0.32, 0.72, 0, 1);
+  position: relative;
+  container-type: inline-size;
+  height: 210px;
+  margin: 2px 0 22px;
+  border-radius: 26px;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85), 0 26px 50px -30px rgba(15, 23, 42, 0.55);
+  animation: cvIn 620ms var(--spr) backwards;
+}
+[data-theme="dark"] .cv, :root:not([data-theme="light"]) .cv { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 26px 50px -24px rgba(0, 0, 0, 0.8); }
+.cv-clip { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; isolation: isolate; }
+.cv-art { position: absolute; inset: 0; z-index: -2; animation: cvArt 900ms ease both; }
+.cv-art svg { display: block; width: 100%; height: 100%; }
+.cv-shade {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.2) 0%, rgba(0, 0, 0, 0) 32%, rgba(0, 0, 0, 0) 58%, rgba(0, 0, 0, 0.2) 100%);
+}
+/* The big word sits on the bottom edge and is cut by it, like a magazine cover. */
+.cv-title {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -0.17em;
+  margin: 0;
+  padding: 0 14px;
+  text-align: center;
+  font-size: min(124px, calc(138cqw / var(--len, 6)));
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.045em;
+  white-space: nowrap;
+  color: transparent;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.97) 0%, rgba(255, 255, 255, 0.5) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.2));
+  animation: cvTitle 760ms var(--spr) 120ms backwards;
+}
+.cv-top { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 14px 0 16px; }
+.cv-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.18);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  backdrop-filter: blur(14px) saturate(160%);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+}
+.cv-pill--icon { width: 30px; padding: 0; justify-content: center; cursor: pointer; transition: transform 140ms var(--spr), background 160ms ease; }
+.cv-pill--icon:hover { background: rgba(255, 255, 255, 0.3); }
+.cv-pill--icon:active { transform: scale(0.9); }
+.cv-bar {
+  position: absolute;
+  z-index: 2;
+  top: 52px;
+  left: 16px;
+  width: 132px;
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.28);
+}
+.cv-bar i { display: block; height: 100%; border-radius: inherit; background: #fff; transition: width 460ms var(--spr); }
+.cv-pick { position: relative; }
+.cv-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 30;
+  width: 276px;
+  padding: 8px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  border-radius: 18px;
+  background: var(--side-bg, rgba(255, 255, 255, 0.82));
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: 0 24px 50px -20px rgba(0, 0, 0, 0.4), inset 0 0 0 0.5px rgba(255, 255, 255, 0.5);
+  transform-origin: top right;
+  animation: cvMenu 260ms var(--spr) both;
+}
+.cv-menu button {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 4px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cv-menu button:hover { background: rgba(120, 120, 128, 0.12); }
+.cv-menu button.is-on .cv-menu__thumb { box-shadow: 0 0 0 2px var(--accent, #0a84ff); }
+.cv-menu__thumb { display: block; height: 46px; border-radius: 9px; overflow: hidden; }
+.cv-menu__thumb svg { display: block; width: 100%; height: 100%; }
+@keyframes cvIn { from { opacity: 0; transform: translateY(10px) scale(0.985); } }
+@keyframes cvArt { from { transform: scale(1.06); opacity: 0.6; } }
+@keyframes cvTitle { from { opacity: 0; transform: translateY(18px); } }
+@keyframes cvMenu { from { opacity: 0; transform: scale(0.92); } }
+
+@media (max-width: 640px) {
+  .cv { height: 168px; border-radius: 24px; margin-bottom: 18px; }
+  .cv--today { margin-top: 18px; }
+  .cv-menu { width: 240px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv, .cv-art, .cv-title, .cv-menu { animation: none !important; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .cv-pill, .cv-menu { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(0, 0, 0, 0.45); }
+  .cv-menu { background: var(--card-bg); }
+}

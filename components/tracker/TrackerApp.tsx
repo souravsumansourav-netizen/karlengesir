@@ -28,6 +28,8 @@ import {
 import { CategoryEditor, CategoryMap, IconMap, MiniJourney, StatusTabs } from "./Categories";
 import { TaskSheet, type EmailSource, type TaskDraft } from "./TaskSheet";
 import { STACK_MAX, TaskRail, TaskStack } from "./TaskStack";
+import { CategoryCover, CoverHero } from "./Cover";
+import { SCENES } from "./Landscape";
 import { formatShort, ReminderPicker } from "./Reminders";
 import { TaskView } from "./TaskView";
 import { TodaySheet, type TodayEntry } from "./TodaySheet";
@@ -747,25 +749,13 @@ export function TrackerApp() {
           })}
         </div>
 
-        <div className="th-summary">
-          <h2>{isNow ? "Today" : dayName}</h2>
-          <p>
-            {total === 0 ? (
-              isNow ? "Nothing planned yet" : "Nothing due"
-            ) : isNow ? (
-              <>
-                You completed <b>{done}</b>/{total} {total === 1 ? "task" : "tasks"}
-              </>
-            ) : (
-              `${total} ${total === 1 ? "task" : "tasks"} due`
-            )}
-          </p>
-          {total > 0 && (
-            <span className="tk-progress__bar th-summary__bar" aria-hidden="true">
-              <i style={{ width: `${(done / total) * 100}%` }} />
-            </span>
-          )}
-        </div>
+        <CoverHero
+          className="cv--today"
+          title={isNow ? "Today" : dayName}
+          scene={SCENES[fromISODate(day).getDay() % SCENES.length]}
+          pill={total === 0 ? (isNow ? "Nothing planned yet" : "Nothing due") : isNow ? `${done} of ${total} done` : `${total} ${total === 1 ? "task" : "tasks"} due`}
+          progress={isNow && total > 0 ? done / total : null}
+        />
 
         {groups.map((g) => (
           <section key={g.key} className={`th-group th-group--${g.key}`} aria-label={g.label}>
@@ -1518,6 +1508,14 @@ export function TrackerApp() {
         {isPhone && phoneView === "today" && !loading && !loadError ? (
           todayHome()
         ) : (<>
+        {catFilter && !loading && !loadError && (
+          <CategoryCover
+            key={`${space}-${catFilter}`}
+            id={catFilter}
+            name={catInfo(catFilter)?.name ?? "Category"}
+            count={inSpace.filter((t) => t.status !== "done" && catOf(t) === catFilter).length}
+          />
+        )}
         {/* ── Status: just To do / In progress (Done lives in the sidebar) ── */}
         {tab !== "done" && (
           <div className="tk-controls">
