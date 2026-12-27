@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "crypto";
 import webpush, { type PushSubscription, WebPushError } from "web-push";
 import { driveDb } from "@/lib/drive/server";
 import { getEnvVar } from "@/lib/env";
@@ -21,6 +22,15 @@ interface SubRow {
 }
 
 export const vapidPublicKey = () => getEnvVar("VAPID_PUBLIC_KEY");
+
+/** Cloud Scheduler calls the cron routes with  Authorization: Bearer <CRON_SECRET>. */
+export function cronAuthorised(header: string | null): boolean {
+  const secret = getEnvVar("CRON_SECRET");
+  if (!secret) return false;
+  const a = Buffer.from(header?.replace(/^Bearer\s+/i, "") ?? "");
+  const b = Buffer.from(secret);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 let configured = false;
 function configure(subject: string): boolean {

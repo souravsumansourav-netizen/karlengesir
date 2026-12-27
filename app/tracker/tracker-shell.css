@@ -1031,3 +1031,138 @@ html.has-tabbar .tk-fab { bottom: calc(var(--tab-offset) + 4px); }
 @media (prefers-reduced-transparency: reduce) {
   .tq-scrim { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(0, 0, 0, 0.5); }
 }
+
+/* ═══════════ Reminders at a chosen time ═══════════ */
+.tq-rem { margin-top: 18px; }
+.tq-rem h3 { margin: 0 0 8px; font-size: 13px; font-weight: 700; }
+.tr-rem { --spr: cubic-bezier(0.32, 0.72, 0, 1); display: flex; flex-direction: column; gap: 10px; }
+.tr-rem__row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tr-rem__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 4px 0 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #c77700;
+  background: rgba(255, 159, 10, 0.14);
+  animation: tcIn 320ms var(--spr) backwards;
+}
+[data-theme="dark"] .tr-rem__chip, :root:not([data-theme="light"]) .tr-rem__chip { color: #ffd60a; background: rgba(255, 214, 10, 0.14); }
+.tr-rem__chip button {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.tr-rem__chip button:hover { background: rgba(255, 159, 10, 0.2); }
+.tr-rem__add {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px dashed rgba(120, 120, 128, 0.45);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 160ms ease, transform 140ms var(--spr);
+}
+.tr-rem__add:hover, .tr-rem__add.is-open { background: rgba(120, 120, 128, 0.1); color: var(--text-primary); border-style: solid; }
+.tr-rem__add:active { transform: scale(0.96); }
+.tr-rem__none { font-size: 13px; color: var(--text-muted); }
+.tr-rem__panel {
+  padding: 12px;
+  border-radius: 16px;
+  background: rgba(120, 120, 128, 0.08);
+  animation: tcIn 300ms var(--spr) backwards;
+}
+.tr-rem__picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.tr-rem__picks button {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 11px;
+  background: var(--card-bg, #fff);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 0 0 0.5px rgba(120, 120, 128, 0.25);
+  transition: transform 140ms var(--spr), box-shadow 160ms ease;
+}
+.tr-rem__picks button:hover { box-shadow: 0 0 0 1.5px #ff9f0a; }
+.tr-rem__picks button:active { transform: scale(0.97); }
+.tr-rem__custom { display: flex; align-items: flex-end; gap: 8px; margin-top: 10px; }
+.tr-rem__field { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.tr-rem__field span { font-size: 11px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
+.tr-rem__field input, .tr-rem__field select {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--card-bg, #fff);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  box-shadow: 0 0 0 0.5px rgba(120, 120, 128, 0.3);
+  color-scheme: light dark;
+}
+.tr-rem__set {
+  flex: none;
+  height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: #ff9f0a;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: transform 140ms var(--spr);
+}
+.tr-rem__set:active { transform: scale(0.95); }
+.tr-rem__set:disabled { opacity: 0.6; cursor: default; }
+.tr-rem__hint { margin: 10px 2px 0; font-size: 12px; color: var(--text-muted); }
+.tr-rem__hint .is-err { color: #d70015; font-weight: 600; }
+[data-theme="dark"] .tr-rem__hint .is-err, :root:not([data-theme="light"]) .tr-rem__hint .is-err { color: #ff6961; }
+
+/* Card: a small chip with the next reminder time (sits on the colour band). */
+.tc-rem {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  background: rgba(255, 255, 255, 0.24);
+}
+.tc-ink--dark .tc-rem { background: rgba(255, 255, 255, 0.5); }
+.tc-rem small { font-size: 10.5px; opacity: 0.85; }
+
+@media (max-width: 640px) {
+  .tr-rem__picks { grid-template-columns: 1fr; }
+  .tr-rem__custom { flex-wrap: wrap; }
+  .tr-rem__set { flex: 1 1 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tr-rem__chip, .tr-rem__panel { animation: none !important; }
+}

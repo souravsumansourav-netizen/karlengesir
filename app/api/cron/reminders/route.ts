@@ -1,8 +1,7 @@
-import { timingSafeEqual } from "crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { driveDb } from "@/lib/drive/server";
 import { getEnvVar } from "@/lib/env";
-import { buildDigest, istDate, sendToUser, type DueTask } from "@/lib/tracker/push";
+import { buildDigest, cronAuthorised, istDate, sendToUser, type DueTask } from "@/lib/tracker/push";
 
 export const dynamic = "force-dynamic";
 
@@ -13,14 +12,7 @@ export const dynamic = "force-dynamic";
  * or due tomorrow (shared and private alike). A log row per person per day makes a
  * retried run harmless.
  */
-function authorised(req: NextRequest): boolean {
-  const secret = getEnvVar("CRON_SECRET");
-  if (!secret) return false;
-  const given = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
-  const a = Buffer.from(given);
-  const b = Buffer.from(secret);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
+const authorised = (req: NextRequest) => cronAuthorised(req.headers.get("authorization"));
 
 async function run(req: NextRequest) {
   if (!getEnvVar("CRON_SECRET")) return NextResponse.json({ error: "CRON_SECRET is not set." }, { status: 503 });

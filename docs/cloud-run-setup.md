@@ -147,3 +147,26 @@ then **Send a test**.
   from the Home Screen icon, then use the bell in the Tracker. It doesn't work in a normal Safari tab.
 - **Android, Windows and Mac browsers:** works directly in the browser.
 - **Blocked?** Click the icon next to the address bar, set Notifications to **Allow**, then reload.
+
+## Tracker: reminders at a chosen time (every 30 minutes)
+
+Anyone can set **Remind me** on a task (in the task view or the edit sheet). Only the person
+who set it is notified. Times are on the half hour, because the server checks every 30 minutes.
+
+### 1. Database
+In the Supabase SQL Editor, run `supabase/tracker-task-reminders.sql` once.
+
+### 2. The 30-minute job
+Open **Cloud Scheduler** → **Create job**:
+
+- Name: `tracker-task-reminders`. Region: `asia-south1`.
+- Frequency: `*/30 * * * *`. Timezone: **India Standard Time (Asia/Kolkata)**.
+- Target type: **HTTP**.
+  - URL: `https://<your-cloud-run-address>/api/cron/task-reminders`
+  - HTTP method: `POST`
+  - Header: Name `Authorization`, Value `Bearer <CRON_SECRET>` (same secret as the 9:30 job).
+  - Auth header: **None**.
+- Retry config: max retry attempts `1`, attempt deadline `180s`.
+
+Click **Create**, then **Force run** once: you should see a 200. A retried run never sends
+the same reminder twice.

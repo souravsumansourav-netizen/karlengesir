@@ -53,9 +53,11 @@ interface Props {
   onSave: (draft: TaskDraft) => Promise<void>;
   onDelete?: () => Promise<void>;
   onClose: () => void;
+  /** Your reminders for this task (edit mode). */
+  reminders?: React.ReactNode;
 }
 
-export function TaskSheet({ task, initial, email, canChangeSpace, categories, onSave, onDelete, onClose }: Props) {
+export function TaskSheet({ task, initial, email, canChangeSpace, categories, onSave, onDelete, onClose, reminders }: Props) {
   const [d, setD] = useState<TaskDraft>(initial);
   const [statusTouched, setStatusTouched] = useState(false);
   const spaceCats = categories.filter((c) => c.space === "both" || c.space === d.space);
@@ -523,6 +525,12 @@ export function TaskSheet({ task, initial, email, canChangeSpace, categories, on
                   {s.label}
                 </button>
               ))}
+            </div>
+          )}
+          {reminders && (
+            <div className="tk-field">
+              <span className="tk-label">Reminders</span>
+              {reminders}
             </div>
           )}
         </div>

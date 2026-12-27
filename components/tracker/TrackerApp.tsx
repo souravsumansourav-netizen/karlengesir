@@ -21,17 +21,20 @@ import {
   statusFromMilestones,
   type TrackerCategory,
   type TrackerMe,
+  type TaskReminder,
   type TodayItem,
   type TrackerTask,
 } from "@/lib/tracker/types";
 import { CategoryEditor, CategoryMap, IconMap, MiniJourney, StatusTabs } from "./Categories";
 import { TaskSheet, type EmailSource, type TaskDraft } from "./TaskSheet";
 import { STACK_MAX, TaskRail, TaskStack } from "./TaskStack";
+import { formatShort, ReminderPicker } from "./Reminders";
 import { TaskView } from "./TaskView";
 import { TodaySheet, type TodayEntry } from "./TodaySheet";
 import {
   IconApps,
   IconCalendar,
+  IconBell,
   IconCheck,
   IconLock,
   IconMail,
@@ -153,6 +156,8 @@ export function TrackerApp() {
   const [isPhone, setIsPhone] = useState(false);
   const [phoneView, setPhoneView] = useState<"today" | "all">("today");
   const [selDay, setSelDay] = useState("");
+  /** Your reminders at a chosen time (only you are notified). */
+  const [reminders, setReminders] = useState<TaskReminder[]>([]);
   const pillRef = useRef<HTMLButtonElement>(null);
   const emailInput = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
@@ -160,14 +165,16 @@ export function TrackerApp() {
   /* ── data ── */
   const load = useCallback(async (quiet = false) => {
     try {
-      const [d, c, td] = await Promise.all([
+      const [d, c, td, rm] = await Promise.all([
         api<{ me: TrackerMe; tasks: TrackerTask[] }>("/api/tracker/tasks"),
         api<{ categories: TrackerCategory[] }>("/api/tracker/categories").catch(() => null),
         api<{ today: string; items: TodayItem[] }>("/api/tracker/today").catch(() => null),
+        api<{ items: TaskReminder[] }>("/api/tracker/reminders").catch(() => null),
       ]);
       setMe(d.me);
       setTasks(d.tasks);
       if (c) setCategories(c.categories);
+      if (rm) setReminders(rm.items);
       if (td) {
         setTodayItems(td.items);
         setTodayDate(td.today);
@@ -305,6 +312,44 @@ export function TrackerApp() {
       toast.error(err instanceof Error ? err.message : "Could not reorder");
     }
   };
+
+  /* ── Reminders at a chosen time ── */
+  const remindersByTask = useMemo(() => {
+    const m = new Map<string, TaskReminder[]>();
+    const now = Date.now() - 60_000;
+    for (const r of reminders) {
+      if (Date.parse(r.remind_at) < now) continue;
+      const list = m.get(r.task_id) ?? [];
+      list.push(r);
+      m.set(r.task_id, list);
+    }
+    for (const list of m.values()) list.sort((a, b) => a.remind_at.localeCompare(b.remind_at));
+    return m;
+  }, [reminders]);
+  const addReminder = async (t: TrackerTask, iso: string) => {
+    const { item } = await api<{ item: TaskReminder }>("/api/tracker/reminders", { method: "POST", body: JSON.stringify({ taskId: t.id, remindAt: iso }) });
+    setReminders((l) => [...l, item]);
+    toast.success("Reminder set.");
+  };
+  const removeReminder = async (id: string) => {
+    const before = reminders;
+    setReminders((l) => l.filter((r) => r.id !== id));
+    try {
+      await api(`/api/tracker/reminders?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    } catch (err) {
+      setReminders(before);
+      toast.error(err instanceof Error ? err.message : "Could not remove the reminder");
+    }
+  };
+  const reminderPicker = (t: TrackerTask) => (
+    <ReminderPicker
+      items={remindersByTask.get(t.id) ?? []}
+      due={t.due_date}
+      done={t.status === "done"}
+      onAdd={(iso) => addReminder(t, iso)}
+      onRemove={removeReminder}
+    />
+  );
 
   const toggleDone = (t: TrackerTask) => update(t.id, { status: t.status === "done" ? "doing" : "done" }).catch(() => {});
 
@@ -535,6 +580,7 @@ export function TrackerApp() {
     const next = ms.find((m) => !m.done);
     const onToday = todayIds.has(t.id);
     const when = dueWords(t);
+    const rem = remindersByTask.get(t.id);
     return (
       <article
         key={t.id}
@@ -591,6 +637,13 @@ export function TrackerApp() {
             </span>
           ) : (
             <span className="tc-track tc-track--none">{isDone ? "Done" : "No steps"}</span>
+          )}
+          {!isDone && rem && (
+            <span className="tc-rem" title={`Reminder: ${rem.length > 1 ? `${rem.length} set` : formatShort(rem[0].remind_at)}`}>
+              <IconBell size={12} />
+              {formatShort(rem[0].remind_at)}
+              {rem.length > 1 && <small>+{rem.length - 1}</small>}
+            </span>
           )}
           <span className="tk-grow" />
           {t.has_email && (
@@ -857,6 +910,22 @@ export function TrackerApp() {
       toast.error(err instanceof EmailFormatError ? err.message : "Couldn't read that email.");
     }
   };
+
+  // Opened from a reminder (/tracker?task=…): show that task once the list has loaded.
+  const deepLinked = useRef(false);
+  useEffect(() => {
+    if (loading || deepLinked.current) return;
+    deepLinked.current = true;
+    const url = new URL(window.location.href);
+    const id = url.searchParams.get("task");
+    if (!id) return;
+    url.searchParams.delete("task");
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    const t = tasks.find((x) => x.id === id);
+    if (!t) return;
+    if (t.space !== space) setSpace(t.space);
+    setPeek({ id: t.id, x: window.innerWidth / 2, y: window.innerHeight / 2 });
+  }, [loading, tasks, space]);
 
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 640px)");
@@ -1576,6 +1645,7 @@ export function TrackerApp() {
             setSheet({ mode: "edit", task: peekTask });
           }}
           onClose={() => setPeek(null)}
+          reminders={reminderPicker(peekTask)}
         />
       )}
 
@@ -1676,6 +1746,7 @@ export function TrackerApp() {
             if (Object.keys(patch).length) await update(t.id, patch);
           }}
           onDelete={sheet.mode === "edit" ? () => remove(sheet.task.id) : undefined}
+          reminders={sheet.mode === "edit" ? reminderPicker(tasks.find((x) => x.id === sheet.task.id) ?? sheet.task) : undefined}
         />
       )}
       {mailView && <EmailViewer source={mailView} onClose={() => setMailView(null)} />}

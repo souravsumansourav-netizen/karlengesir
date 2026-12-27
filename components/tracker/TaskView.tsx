@@ -22,6 +22,8 @@ interface Props {
   onDone: (el: HTMLElement) => void;
   onEdit: () => void;
   onClose: () => void;
+  /** Your reminders for this task. */
+  reminders?: React.ReactNode;
 }
 
 /** Read-only look at a task: what it is, its category, when it's due, and its steps. Edit opens the full sheet. */
@@ -159,6 +161,12 @@ export function TaskView(p: Props) {
                   </li>
                 ))}
               </ol>
+            </section>
+          )}
+          {p.reminders && (
+            <section className="tq-rem" aria-label="Reminders">
+              <h3>Reminders</h3>
+              {p.reminders}
             </section>
           )}
         </div>

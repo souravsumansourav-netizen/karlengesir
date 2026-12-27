@@ -127,3 +127,10 @@ export interface TodayItem {
   planned_on: string;
   position: number;
 }
+
+/** A reminder the signed-in person set on a task (only they are notified). */
+export interface TaskReminder {
+  id: string;
+  task_id: string;
+  remind_at: string;
+}
