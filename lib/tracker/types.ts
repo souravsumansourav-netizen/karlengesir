@@ -68,9 +68,9 @@ export const TYPES: { key: TaskType; label: string; hint: string }[] = [
 
 /** Card colour comes from the timeline. */
 export const TIMELINES: { key: TaskTimeline; label: string; hint: string }[] = [
-  { key: "immediate", label: "Immediate", hint: "Needs attention now" },
-  { key: "short", label: "Short-term", hint: "This week or month" },
-  { key: "long", label: "Long-term", hint: "Months to years" },
+  { key: "immediate", label: "Now", hint: "Needs attention" },
+  { key: "short", label: "Soon", hint: "This week or month" },
+  { key: "long", label: "Later", hint: "No rush" },
 ];
 
 export const STATUSES: { key: TaskStatus; label: string }[] = [

@@ -62,3 +62,7 @@ export const IconDoneCircle = ({ size = 16, className }: P) =>
   svg(size, className, <><circle cx="12" cy="12" r="8.5" /><path d="m8.3 12.3 2.6 2.6 4.9-5.2" /></>, 2);
 export const IconMilestones = ({ size = 13, className }: P) =>
   svg(size, className, <path d="M4 6.5h2M4 12h2M4 17.5h2M9.5 6.5H20M9.5 12H20M9.5 17.5H20" />, 2);
+export const IconFilter = ({ size = 16, className }: P) =>
+  svg(size, className, <path d="M4 6.5h16M7 12h10M10 17.5h4" />, 2);
+export const IconUpNext = ({ size = 16, className }: P) =>
+  svg(size, className, <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>, 1.9);

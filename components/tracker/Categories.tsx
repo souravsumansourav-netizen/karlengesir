@@ -17,10 +17,13 @@ export function StatusTabs({
   value,
   counts,
   onChange,
+  keys,
 }: {
   value: TaskStatus;
   counts: Record<TaskStatus, number>;
   onChange: (s: TaskStatus) => void;
+  /** Limit which statuses are offered (default: all three). */
+  keys?: TaskStatus[];
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [pill, setPill] = useState<{ x: number; w: number } | null>(null);
@@ -38,7 +41,7 @@ export function StatusTabs({
   return (
     <div className="tv-seg" ref={wrap} role="tablist" aria-label="Status">
       {pill && <span className="tv-seg__pill" style={{ transform: `translateX(${pill.x}px)`, width: pill.w }} aria-hidden="true" />}
-      {STATUSES.map((s) => (
+      {STATUSES.filter((s) => !keys || keys.includes(s.key)).map((s) => (
         <button
           key={s.key}
           data-key={s.key}
