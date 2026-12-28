@@ -4,15 +4,15 @@ import { simpleParser, type AddressObject, type ParsedMail } from "mailparser";
 import { driveDb } from "@/lib/drive/server";
 import { getEnvVar } from "@/lib/env";
 import { getStorageProvider } from "@/lib/storage";
-import { forwardedFrom, inboxAddress, inboxConfigured } from "@/lib/tracker/inbox";
+import { inboxAddress, inboxConfigured } from "@/lib/tracker/inbox";
 import { cleanText, displayNames, getVisibleTask, requireTrackerUser } from "@/lib/tracker/server";
 
 export const dynamic = "force-dynamic";
 
 /**
  * Reply to an email kept in the Tracker (a task's email or an inbox item), sent from the
- * inbox Gmail. The recipient is never chosen by the browser: it is always the person the
- * email came from (Reply-To, else From; for an inline forward, the original sender).
+ * inbox Gmail. The recipient is never chosen by the browser: it is always the FileShare
+ * person who forwarded the email in.
  * Your work address is set as Reply-To, so answers come back to you.
  */
 
@@ -52,19 +52,16 @@ async function emailOf(id: string): Promise<string | null> {
   return (data?.email as string | undefined)?.trim().toLowerCase() || null;
 }
 
-/** Who a reply goes to, and how to thread it. */
-async function replyTarget(mail: ParsedMail, own: (string | null)[]) {
-  let to = first(mail.replyTo) || first(mail.from);
-  // An inline forward is "from" one of us: reply to the person in the forwarded message instead.
-  const mine = new Set(own.filter(Boolean) as string[]);
-  const inbox = inboxAddress();
-  if (inbox) mine.add(inbox);
-  let threaded = true;
-  if (!to || mine.has(to.email)) {
-    const fwd = forwardedFrom((mail.text || "").replace(/\r\n?/g, "\n"));
-    to = fwd?.email ? { name: fwd.name, email: fwd.email } : null;
-    threaded = false;
-  }
+/**
+ * Who a reply goes to, and how to thread it. Always the FileShare person who forwarded the
+ * email in (the inbox item's owner, or the task's owner), never anyone named inside it.
+ */
+async function replyTarget(mail: ParsedMail, ownerId: string) {
+  const email = await emailOf(ownerId);
+  const name = email ? (await displayNames([ownerId])).get(ownerId) || "" : "";
+  const to = email ? { name, email } : null;
+  // Thread onto the forward only when the stored email is the forward itself (sent by them).
+  const threaded = !!to && first(mail.from)?.email === to.email;
   const subject = (mail.subject || "").replace(/^\s*((re|fw|fwd)\s*:\s*)+/i, "").trim();
   return {
     to,
@@ -86,7 +83,7 @@ export async function GET(request: NextRequest) {
     const e = await loadEmail(src(new URL(request.url)), auth.userId);
     if (!e) return NextResponse.json({ error: "Email not found" }, { status: 404 });
     const mail = await simpleParser(e.raw);
-    const t = await replyTarget(mail, [auth.email?.toLowerCase() ?? null, await emailOf(e.owner)]);
+    const t = await replyTarget(mail, e.owner);
     return NextResponse.json({ available: !!t.to, to: t.to, subject: t.subject, from: inboxAddress(), replyTo: auth.email });
   } catch (err) {
     console.error("GET /api/tracker/mail/reply:", err);
@@ -112,13 +109,13 @@ export async function POST(request: NextRequest) {
     const e = await loadEmail(src(body), auth.userId);
     if (!e) return NextResponse.json({ error: "Email not found" }, { status: 404 });
     const mail = await simpleParser(e.raw);
-    const t = await replyTarget(mail, [auth.email?.toLowerCase() ?? null, await emailOf(e.owner)]);
+    const t = await replyTarget(mail, e.owner);
     if (!t.to) return NextResponse.json({ error: "Couldn't find who sent this email." }, { status: 422 });
 
     const me = (await displayNames([auth.userId])).get(auth.userId) || auth.email?.split("@")[0] || "FileShare";
     const when = mail.date ? mail.date.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) : "";
     const quoted = (mail.text || "").replace(/\r\n?/g, "\n").trim().slice(0, 4000).split("\n").map((l) => `> ${l}`).join("\n");
-    const original = `${when ? `On ${when}, ` : ""}${t.to.name || t.to.email} wrote:\n${quoted}`;
+    const original = `${when ? `On ${when}, ` : ""}${first(mail.from)?.name || first(mail.from)?.email || "They"} wrote:\n${quoted}`;
     const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
     const user = getEnvVar("TRACKER_MAIL_USER")!;
@@ -139,7 +136,7 @@ export async function POST(request: NextRequest) {
       text: `${text}\n\n${original}`,
       html:
         `<div style="font:14px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;white-space:pre-wrap">${esc(text)}</div>` +
-        `<br><div style="color:#6e6e73;font:13px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">${esc(when ? `On ${when}, ` : "")}${esc(t.to.name || t.to.email)} wrote:</div>` +
+        `<br><div style="color:#6e6e73;font:13px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">${esc(when ? `On ${when}, ` : "")}${esc(first(mail.from)?.name || first(mail.from)?.email || "They")} wrote:</div>` +
         `<blockquote style="margin:6px 0 0;padding-left:12px;border-left:3px solid #d2d2d7;color:#424245;white-space:pre-wrap;font:13px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">${esc((mail.text || "").trim().slice(0, 4000))}</blockquote>`,
     });
     sent.set(auth.userId, [...recent, now]);
