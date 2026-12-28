@@ -20,7 +20,8 @@ import { sendToUser } from "./push";
  *  - Only mail from a registered full-access user's address is accepted.
  *  - The sender must be genuine: Gmail's own DMARC/DKIM/SPF check has to pass for the
  *    From domain, so nobody can fake a colleague's address to create tasks.
- *  - Everything else goes to Gmail's Trash. Accepted mail is archived (out of the inbox).
+ *  - Nothing is moved or deleted: mail stays in the Gmail inbox, labelled "FileShare" (added)
+ *    or "FileShare skipped" (not accepted), so it is read only once.
  */
 
 export const inboxAddress = () => getEnvVar("TRACKER_MAIL_USER")?.trim().toLowerCase() || null;
@@ -98,6 +99,10 @@ async function userIdsByEmail(): Promise<Map<string, string>> {
   return new Map((data || []).map((p: { id: string; email: string }) => [p.email.trim().toLowerCase(), p.id]));
 }
 
+/** Gmail labels for mail FileShare has read: added to the Tracker, or not accepted. */
+const DONE_LABEL = "FileShare";
+const SKIP_LABEL = "FileShare skipped";
+
 let running: Promise<InboxRunResult> | null = null;
 
 export interface InboxRunResult {
@@ -131,18 +136,22 @@ async function readMailbox(site: string, requesterId: string): Promise<InboxRunR
   });
   await client.connect();
   try {
+    // Mail stays in the Gmail inbox (so other mail apps on this account still see it); a label
+    // marks what FileShare has already looked at, so it isn't read twice.
     const boxes = await client.list();
-    const archive = boxes.find((b) => b.specialUse === "\\All")?.path;
-    const trash = boxes.find((b) => b.specialUse === "\\Trash")?.path;
+    for (const label of [DONE_LABEL, SKIP_LABEL]) {
+      if (!boxes.some((b) => b.path === label)) await client.mailboxCreate(label).catch(() => {});
+    }
 
     const lock = await client.getMailboxLock("INBOX");
     try {
       const metas: { uid: number; size: number; emailId?: string }[] = [];
-      for await (const m of client.fetch("1:*", { uid: true, size: true, emailId: true })) {
+      const fresh = await client.search({ gmraw: `in:inbox newer_than:30d -label:"${DONE_LABEL}" -label:"${SKIP_LABEL}"` }, { uid: true });
+      const uids = (fresh || []).sort((a, b) => a - b).slice(0, MAX_PER_RUN);
+      if (!uids.length) return res;
+      for await (const m of client.fetch(uids.join(","), { uid: true, size: true, emailId: true }, { uid: true })) {
         metas.push({ uid: m.uid, size: m.size ?? 0, emailId: m.emailId });
-        if (metas.length >= MAX_PER_RUN) break;
       }
-      if (!metas.length) return res;
 
       const users = await userIdsByEmail();
       const db = driveDb();
@@ -216,9 +225,9 @@ async function readMailbox(site: string, requesterId: string): Promise<InboxRunR
         notify.set(userId, [...(notify.get(userId) || []), subject]);
       }
 
-      // Out of the inbox: accepted mail is archived, the rest goes to Trash.
-      if (keep.length) await client.messageMove(keep.join(","), archive || "[Gmail]/All Mail", { uid: true }).catch((e) => console.warn("[inbox] archive failed", e));
-      if (drop.length) await client.messageMove(drop.join(","), trash || "[Gmail]/Trash", { uid: true }).catch((e) => console.warn("[inbox] trash failed", e));
+      // Label, don't move: everything stays in the inbox, unread as it was.
+      if (keep.length) await client.messageFlagsAdd(keep.join(","), [DONE_LABEL], { uid: true, useLabels: true }).catch((e) => console.warn("[inbox] label failed", e));
+      if (drop.length) await client.messageFlagsAdd(drop.join(","), [SKIP_LABEL], { uid: true, useLabels: true }).catch((e) => console.warn("[inbox] label failed", e));
 
       // Someone else's check picked up your email: let you know. (The person checking sees it on screen.)
       for (const [userId, subjects] of notify) {

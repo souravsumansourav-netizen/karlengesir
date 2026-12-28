@@ -175,7 +175,7 @@ the same reminder twice.
 
 People forward emails to one Gmail address. When someone opens the Tracker **Inbox** (the ✉ button) or presses **Check now**, the app reads that Gmail straight away, files each email under the person who forwarded it, and archives it. There is no scheduled job. **Add as task** opens the task sheet pre-filled, with the original email attached.
 
-Only emails sent from a registered full-access user's own address are accepted, and Gmail must confirm the sender is genuine (DMARC/DKIM/SPF), so nobody can fake a colleague's address. Everything else goes to that Gmail's Trash.
+Only emails sent from a registered full-access user's own address are accepted, and Gmail must confirm the sender is genuine (DMARC/DKIM/SPF), so nobody can fake a colleague's address. Nothing is moved or deleted in Gmail: mail stays in the inbox with a "FileShare" label once added, or "FileShare skipped" if it was not accepted.
 
 1. **Supabase:** run `supabase/tracker-inbox.sql` in the SQL Editor.
 2. **Create the Gmail account** (for example `yourteam.tracker@gmail.com`). Use it only for this.
