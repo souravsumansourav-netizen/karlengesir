@@ -200,7 +200,7 @@ Notes:
 2. In Cloud Run → Edit & deploy new revision → Variables & secrets, add:
    - `GEMINI_API_KEY` — from Google AI Studio (used first).
    - `GROQ_API_KEY` — from console.groq.com (used when Gemini is near its daily limit or fails).
-   - Optional: `GEMINI_DAILY_LIMIT` (default 200 calls/day), `GROQ_DAILY_LIMIT` (default 800), `GEMINI_MODEL` (default `gemini-2.5-flash`), `GROQ_MODEL` (default `llama-3.3-70b-versatile`).
+   - Optional: `GEMINI_DAILY_LIMIT` (default 200 calls/day), `GROQ_DAILY_LIMIT` (default 95; Groq's free plan allows about 100 a day), `GEMINI_MODEL` (default `gemini-3.5-flash-lite`), `GROQ_MODEL` (default `openai/gpt-oss-120b`). If a model is retired, the app picks an available one by itself.
 3. Without either key the Tracker still works: tasks are ordered by the rule score (deadline, overdue days, deadline moves, age).
 
 Inbox → **Add with AI** sends the forwarded email's subject and up to 6,000 characters of its text (email addresses and phone numbers replaced with placeholders), your category names and today's date. The AI's draft opens in the task form; nothing is saved until you tap Add task. **Get unstuck** sends one task's title, first 600 characters of notes, deadline and finished steps.

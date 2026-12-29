@@ -17,7 +17,7 @@ import type { TrackerTask } from "./types";
 type Provider = "gemini" | "groq";
 const LIMITS: Record<Provider, number> = {
   gemini: Number(getEnvVar("GEMINI_DAILY_LIMIT")) || 200,
-  groq: Number(getEnvVar("GROQ_DAILY_LIMIT")) || 800,
+  groq: Number(getEnvVar("GROQ_DAILY_LIMIT")) || 95,
 };
 const keyOf = (p: Provider) => (p === "gemini" ? getEnvVar("GEMINI_API_KEY") : getEnvVar("GROQ_API_KEY"));
 export const aiConfigured = () => !!(keyOf("gemini") || keyOf("groq"));
@@ -51,8 +51,38 @@ class AiError extends Error {
   }
 }
 
+/* ── Models: providers retire models often, so when ours is gone we find one that's available ── */
+
+const DEFAULT_MODEL: Record<Provider, string> = { gemini: "gemini-3.5-flash-lite", groq: "openai/gpt-oss-120b" };
+const pickedModel: Partial<Record<Provider, string>> = {};
+const modelOf = (p: Provider) => pickedModel[p] || getEnvVar(p === "gemini" ? "GEMINI_MODEL" : "GROQ_MODEL") || DEFAULT_MODEL[p];
+
+/** Ask the provider which models this key can use and choose the best fit. */
+async function discoverModel(p: Provider): Promise<string | null> {
+  try {
+    if (p === "gemini") {
+      const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { headers: { "x-goog-api-key": keyOf("gemini")! }, signal: AbortSignal.timeout(10_000) });
+      const json = await res.json().catch(() => ({}));
+      const names: string[] = (json?.models || [])
+        .filter((m: { supportedGenerationMethods?: string[] }) => m.supportedGenerationMethods?.includes("generateContent"))
+        .map((m: { name: string }) => m.name.replace(/^models\//, ""))
+        .filter((n: string) => /^gemini-/.test(n) && !/(preview|exp|image|tts|audio|live|embedding|thinking)/i.test(n));
+      const ver = (n: string) => parseFloat(n.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] || "0");
+      names.sort((a, b) => ver(b) - ver(a));
+      return names.find((n) => /flash-lite/.test(n)) || names.find((n) => /flash/.test(n)) || names[0] || null;
+    }
+    const res = await fetch("https://api.groq.com/openai/v1/models", { headers: { authorization: `Bearer ${keyOf("groq")}` }, signal: AbortSignal.timeout(10_000) });
+    const json = await res.json().catch(() => ({}));
+    const ids: string[] = (json?.data || []).filter((m: { active?: boolean }) => m.active !== false).map((m: { id: string }) => m.id)
+      .filter((id: string) => !/(whisper|tts|guard|embed|vision|orpheus|playai)/i.test(id));
+    return ids.find((id) => /gpt-oss-120b/.test(id)) || ids.find((id) => /gpt-oss/.test(id)) || ids.find((id) => /70b|120b/.test(id)) || ids[0] || null;
+  } catch {
+    return null;
+  }
+}
+
 async function callGemini(system: string, user: string): Promise<string> {
-  const model = getEnvVar("GEMINI_MODEL") || "gemini-2.5-flash";
+  const model = modelOf("gemini");
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-goog-api-key": keyOf("gemini")! },
@@ -62,7 +92,7 @@ async function callGemini(system: string, user: string): Promise<string> {
       generationConfig: {
         responseMimeType: "application/json",
         temperature: 0.2,
-        ...(/flash/i.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+        ...(/^gemini-2\.5-flash/i.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
       },
     }),
     signal: AbortSignal.timeout(25_000),
@@ -82,13 +112,14 @@ async function callGroq(system: string, user: string): Promise<string> {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${keyOf("groq")}` },
     body: JSON.stringify({
-      model: getEnvVar("GROQ_MODEL") || "llama-3.3-70b-versatile",
+      model: modelOf("groq"),
       messages: [
         { role: "system", content: system },
         { role: "user", content: user },
       ],
       response_format: { type: "json_object" },
       temperature: 0.2,
+      ...(/gpt-oss/i.test(modelOf("groq")) ? { reasoning_effort: "low" } : {}),
     }),
     signal: AbortSignal.timeout(25_000),
   });
@@ -108,7 +139,20 @@ async function askJson(system: string, user: string): Promise<{ data: unknown; p
   for (const p of ["gemini", "groq"] as Provider[]) {
     if (!(await usable(p, day))) continue;
     try {
-      const text = p === "gemini" ? await callGemini(system, user) : await callGroq(system, user);
+      const call = () => (p === "gemini" ? callGemini(system, user) : callGroq(system, user));
+      let text: string;
+      try {
+        text = await call();
+      } catch (e) {
+        // Model retired or not offered to this key: find one that is, and try once more.
+        const err = e as AiError;
+        if (err.status !== 404 && !(err.status === 400 && /model/i.test(err.message))) throw e;
+        const next = await discoverModel(p);
+        if (!next || next === modelOf(p)) throw e;
+        console.warn(`[ai] ${p}: ${modelOf(p)} unavailable, switching to ${next}`);
+        pickedModel[p] = next;
+        text = await call();
+      }
       await count(p, day);
       const clean = text.trim().replace(/^```(?:json)?\s*|\s*```$/g, "");
       return { data: JSON.parse(clean), provider: p };
