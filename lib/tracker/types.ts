@@ -1,3 +1,4 @@
+/** "shared" = on the shared board (anyone can add it); "private" = only its creator sees it. */
 export type TaskSpace = "shared" | "private";
 export type TaskType = "operational" | "tactical" | "strategic" | "data";
 export type TaskTimeline = "immediate" | "short" | "long";
@@ -39,6 +40,8 @@ export interface TrackerTask {
   timeline: TaskTimeline;
   status: TaskStatus;
   due_date: string | null; // YYYY-MM-DD
+  /** Times the deadline was pushed later. */
+  due_moves: number;
   milestones: Milestone[];
   category_id: string | null;
   /** Card colour; null = follow the timeline. */
@@ -52,6 +55,10 @@ export interface TrackerTask {
   completed_at: string | null;
   /** Filled in by the API */
   owner_name?: string;
+  /** On the caller's board: their own task, or a shared one they added. */
+  on_board: boolean;
+  /** How many other people added this shared task to their board. */
+  board_count: number;
 }
 
 export interface TrackerMe {

@@ -1,0 +1,425 @@
+import { driveDb } from "@/lib/drive/server";
+import { getEnvVar } from "@/lib/env";
+import { rank, isSmartGroup, type AiRank, type Scored } from "./score";
+import { TASK_COLUMNS, publicTask, todayIST, visibleCategories, type TaskRow } from "./server";
+import type { TrackerTask } from "./types";
+
+/**
+ * AI ordering for the Tracker.
+ *  - Gemini first; Groq when Gemini is near or past its free daily limit (or fails).
+ *  - If neither answers, the rule score orders everything — nothing breaks.
+ *  - Each person's order is cached per day, so the AI is asked about once a day
+ *    (plus when they press Re-sort).
+ *  - The AI sees task text (title, a trimmed description, category, dates), and a short
+ *    profile of how the person works. No names or email addresses are sent.
+ */
+
+type Provider = "gemini" | "groq";
+const LIMITS: Record<Provider, number> = {
+  gemini: Number(getEnvVar("GEMINI_DAILY_LIMIT")) || 200,
+  groq: Number(getEnvVar("GROQ_DAILY_LIMIT")) || 800,
+};
+const keyOf = (p: Provider) => (p === "gemini" ? getEnvVar("GEMINI_API_KEY") : getEnvVar("GROQ_API_KEY"));
+export const aiConfigured = () => !!(keyOf("gemini") || keyOf("groq"));
+
+const MAX_TASKS_SENT = 60;
+const PROFILE_MAX_AGE = 20 * 3_600_000;
+
+/* ── Provider switch ── */
+
+async function usable(p: Provider, day: string): Promise<boolean> {
+  if (!keyOf(p)) return false;
+  const { data } = await driveDb().from("tracker_ai_usage").select("calls, exhausted").eq("day", day).eq("provider", p).maybeSingle();
+  return !data || (!data.exhausted && (data.calls as number) < LIMITS[p]);
+}
+
+async function count(p: Provider, day: string, exhausted = false) {
+  const db = driveDb();
+  const { data } = await db.from("tracker_ai_usage").select("calls").eq("day", day).eq("provider", p).maybeSingle();
+  await db
+    .from("tracker_ai_usage")
+    .upsert({ day, provider: p, calls: ((data?.calls as number) || 0) + (exhausted ? 0 : 1), ...(exhausted ? { exhausted: true } : {}) }, { onConflict: "day,provider" });
+}
+
+class AiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+    public daily: boolean
+  ) {
+    super(message);
+  }
+}
+
+async function callGemini(system: string, user: string): Promise<string> {
+  const model = getEnvVar("GEMINI_MODEL") || "gemini-2.5-flash";
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-goog-api-key": keyOf("gemini")! },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: "user", parts: [{ text: user }] }],
+      generationConfig: {
+        responseMimeType: "application/json",
+        temperature: 0.2,
+        ...(/flash/i.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+      },
+    }),
+    signal: AbortSignal.timeout(25_000),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg: string = json?.error?.message || `Gemini error ${res.status}`;
+    throw new AiError(msg, res.status, res.status === 429 && /per ?day|daily|PerDay/i.test(JSON.stringify(json)));
+  }
+  const text = json?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || "").join("") || "";
+  if (!text) throw new AiError("Gemini returned nothing", 502, false);
+  return text;
+}
+
+async function callGroq(system: string, user: string): Promise<string> {
+  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${keyOf("groq")}` },
+    body: JSON.stringify({
+      model: getEnvVar("GROQ_MODEL") || "llama-3.3-70b-versatile",
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ],
+      response_format: { type: "json_object" },
+      temperature: 0.2,
+    }),
+    signal: AbortSignal.timeout(25_000),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg: string = json?.error?.message || `Groq error ${res.status}`;
+    throw new AiError(msg, res.status, res.status === 429 && /per ?day|daily|TPD|RPD/i.test(msg));
+  }
+  const text = json?.choices?.[0]?.message?.content || "";
+  if (!text) throw new AiError("Groq returned nothing", 502, false);
+  return text;
+}
+
+/** Ask the AI for JSON. Gemini first, then Groq. Returns null if neither could answer. */
+async function askJson(system: string, user: string): Promise<{ data: unknown; provider: Provider } | null> {
+  const day = todayIST();
+  for (const p of ["gemini", "groq"] as Provider[]) {
+    if (!(await usable(p, day))) continue;
+    try {
+      const text = p === "gemini" ? await callGemini(system, user) : await callGroq(system, user);
+      await count(p, day);
+      const clean = text.trim().replace(/^```(?:json)?\s*|\s*```$/g, "");
+      return { data: JSON.parse(clean), provider: p };
+    } catch (e) {
+      const err = e as AiError;
+      console.warn(`[ai] ${p} failed:`, err.status ?? "", err.message);
+      if (err.daily) await count(p, day, true);
+      else if (err.status) await count(p, day);
+    }
+  }
+  return null;
+}
+
+/* ── The person's board ── */
+
+/** Open tasks on someone's board: their own, plus shared ones they added. */
+export async function boardTasks(userId: string): Promise<TrackerTask[]> {
+  const db = driveDb();
+  const { data: own, error } = await db.from("tracker_tasks").select(TASK_COLUMNS).eq("owner_id", userId).neq("status", "done").limit(1000);
+  if (error) throw new Error(error.message);
+  const { data: added } = await db.from("tracker_board").select("task_id").eq("user_id", userId);
+  const ids = (added || []).map((r: { task_id: string }) => r.task_id);
+  let shared: TaskRow[] = [];
+  if (ids.length) {
+    const { data } = await db.from("tracker_tasks").select(TASK_COLUMNS).in("id", ids.slice(0, 500)).eq("space", "shared").neq("status", "done");
+    shared = (data || []) as TaskRow[];
+  }
+  return [...((own || []) as TaskRow[]), ...shared].map((r) => publicTask(r));
+}
+
+/* ── Behaviour profile ── */
+
+const fmtDays = (n: number) => (n < 1 ? "same day" : `${Math.round(n)} day${Math.round(n) === 1 ? "" : "s"}`);
+
+/** Plain facts from the person's history, used to write (or stand in for) the profile. */
+async function behaviourFacts(userId: string, open: TrackerTask[]): Promise<string> {
+  const db = driveDb();
+  const since = new Date(Date.now() - 90 * 86_400_000).toISOString();
+  const [{ data: done }, { data: events }, cats] = await Promise.all([
+    db.from("tracker_tasks").select("category_id, created_at, completed_at, due_moves, timeline").eq("owner_id", userId).eq("status", "done").gte("completed_at", since).limit(500),
+    db.from("tracker_ai_events").select("kind, at").eq("user_id", userId).gte("at", since).limit(2000),
+    visibleCategories(userId),
+  ]);
+  const catName = new Map(cats.map((c) => [c.id, c.name]));
+  const lines: string[] = [];
+
+  const finished = (done || []) as { category_id: string | null; created_at: string; completed_at: string; due_moves: number }[];
+  lines.push(`Finished in the last 90 days: ${finished.length}. Open now: ${open.length}.`);
+  const byCat = new Map<string, number[]>();
+  for (const t of finished) {
+    const k = catName.get(t.category_id || "") || "Uncategorised";
+    byCat.set(k, [...(byCat.get(k) || []), (Date.parse(t.completed_at) - Date.parse(t.created_at)) / 86_400_000]);
+  }
+  const speeds = [...byCat].map(([k, v]) => ({ k, n: v.length, avg: v.reduce((a, b) => a + b, 0) / v.length })).sort((a, b) => a.avg - b.avg);
+  if (speeds.length) lines.push(`Average time to finish, by category: ${speeds.map((s) => `${s.k} ${fmtDays(s.avg)} (${s.n})`).join(", ")}.`);
+
+  const weekday = new Array(7).fill(0);
+  for (const t of finished) weekday[new Date(t.completed_at).getDay()]++;
+  const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  if (finished.length >= 5) {
+    const top = weekday.map((n, i) => ({ n, d: names[i] })).sort((a, b) => b.n - a.n).slice(0, 2);
+    lines.push(`Finishes most on: ${top.map((t) => `${t.d} (${t.n})`).join(", ")}.`);
+  }
+
+  const slipping = open.filter((t) => (t.due_moves || 0) >= 2).map((t) => `"${t.title.slice(0, 60)}" moved ${t.due_moves}×`);
+  if (slipping.length) lines.push(`Deadlines pushed repeatedly: ${slipping.slice(0, 6).join("; ")}.`);
+  const avgMoves = finished.length ? finished.reduce((a, t) => a + (t.due_moves || 0), 0) / finished.length : 0;
+  if (finished.length >= 5) lines.push(`Average deadline moves per finished task: ${avgMoves.toFixed(1)}.`);
+
+  const ev = (events || []) as { kind: string }[];
+  const n = (k: string) => ev.filter((e) => e.kind === k).length;
+  if (n("accepted") + n("dismissed")) lines.push(`Suggestions accepted: ${n("accepted")}, removed: ${n("dismissed")}.`);
+  if (n("planned") + n("unplanned")) lines.push(`Tasks planned for a day by hand: ${n("planned")}; taken off a day: ${n("unplanned")}.`);
+
+  const stale = open.filter((t) => !t.due_date && Date.now() - Date.parse(t.updated_at) > 45 * 86_400_000).length;
+  if (stale) lines.push(`Open tasks with no deadline and untouched for 45+ days: ${stale}.`);
+  return lines.join("\n");
+}
+
+const PROFILE_SYSTEM =
+  "You write a short working-style profile of one person for a task assistant. Use only the facts given; never invent. " +
+  'Return JSON: {"profile": "<markdown, at most 220 words, 4-8 bullet points, plain language, second person (\\"You ...\\")>"}.';
+
+/** The person's profile: their own edited text, a fresh cached one, or rebuilt now. */
+export async function getProfile(userId: string, open: TrackerTask[], rebuild = false): Promise<{ profile: string; edited: boolean; built_at: string }> {
+  const db = driveDb();
+  const { data } = await db.from("tracker_ai_profile").select("profile, edited, built_at").eq("user_id", userId).maybeSingle();
+  if (data && (data.edited || (!rebuild && Date.now() - Date.parse(data.built_at as string) < PROFILE_MAX_AGE))) {
+    return data as { profile: string; edited: boolean; built_at: string };
+  }
+  const facts = await behaviourFacts(userId, open);
+  const out = await askJson(PROFILE_SYSTEM, `Facts:\n${facts}`);
+  const text = out && typeof (out.data as { profile?: unknown })?.profile === "string" ? ((out.data as { profile: string }).profile).slice(0, 2500) : `- ${facts.split("\n").join("\n- ")}`;
+  const row = { user_id: userId, profile: text, edited: false, built_at: new Date().toISOString() };
+  await db.from("tracker_ai_profile").upsert(row, { onConflict: "user_id" });
+  return row;
+}
+
+export async function saveProfile(userId: string, profile: string | null) {
+  const db = driveDb();
+  if (profile === null) {
+    // Back to automatic: rebuilt next time.
+    await db.from("tracker_ai_profile").upsert({ user_id: userId, profile: "", edited: false, built_at: new Date(0).toISOString() }, { onConflict: "user_id" });
+    return;
+  }
+  await db.from("tracker_ai_profile").upsert({ user_id: userId, profile: profile.slice(0, 2500), edited: true, built_at: new Date().toISOString() }, { onConflict: "user_id" });
+}
+
+/* ── The day's order ── */
+
+const RANK_SYSTEM =
+  "You order one person's open work tasks from most to least important to do next, as a calm, practical assistant. " +
+  "Weigh: deadlines and overdue days; urgency or risk in the wording (legal, launch, customer impact, approvals); " +
+  "tasks blocked on someone else (move these lower); tasks whose deadline keeps moving; how long a task has been open; " +
+  "and the person's working-style profile. The rule score is a hint, not the answer. " +
+  'Return JSON only: {"order":[{"id":"<task id>","reason":"<max 9 words, specific, no fluff>","group":"slipping"|"waiting"|"quick"|"drop"|null}]} ' +
+  "including every task id exactly once. Groups: slipping = deadline moved 2+ times or long overdue; waiting = blocked on another person or team; " +
+  "quick = clearly small, could be done in under 30 minutes; drop = old, no deadline, untouched, probably no longer needed. Most tasks have group null.";
+
+export interface DayPlan {
+  day: string;
+  provider: string;
+  ranking: (AiRank & { score: number })[];
+  dismissed: string[];
+  created_at: string;
+}
+
+/** Turn the AI's answer into a full, valid order (unknown ids dropped, missing ones appended by rule score). */
+function merge(rules: Scored[], answer: unknown): (AiRank & { score: number })[] {
+  const byId = new Map(rules.map((r) => [r.id, r]));
+  const out: (AiRank & { score: number })[] = [];
+  const seen = new Set<string>();
+  const list = Array.isArray((answer as { order?: unknown })?.order) ? (answer as { order: unknown[] }).order : [];
+  for (const item of list) {
+    const o = item as { id?: unknown; reason?: unknown; group?: unknown };
+    const id = typeof o.id === "string" ? o.id : "";
+    const r = byId.get(id);
+    if (!r || seen.has(id)) continue;
+    seen.add(id);
+    out.push({
+      id,
+      reason: typeof o.reason === "string" && o.reason.trim() ? o.reason.trim().slice(0, 80) : r.reason,
+      group: isSmartGroup(o.group) ? o.group : null,
+      score: r.score,
+    });
+  }
+  for (const r of rules) if (!seen.has(r.id)) out.push({ id: r.id, reason: r.reason, group: null, score: r.score });
+  return out;
+}
+
+/** Rules-only groups, for when the AI isn't available. */
+function ruleGroups(tasks: TrackerTask[], rules: Scored[]): (AiRank & { score: number })[] {
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  return rules.map((r) => {
+    const t = byId.get(r.id)!;
+    const stale = !t.due_date && Date.now() - Date.parse(t.updated_at) > 45 * 86_400_000;
+    return { ...r, group: (t.due_moves || 0) >= 2 ? "slipping" : stale ? "drop" : null };
+  });
+}
+
+export async function dayPlan(userId: string, opts: { refresh?: boolean } = {}): Promise<DayPlan> {
+  const db = driveDb();
+  const day = todayIST();
+  const tasks = await boardTasks(userId);
+  const rules = rank(tasks, day);
+  const ids = new Set(tasks.map((t) => t.id));
+
+  const { data: cached } = await db.from("tracker_ai_plan").select("day, provider, ranking, dismissed, created_at").eq("user_id", userId).eq("day", day).maybeSingle();
+  if (cached && !opts.refresh) {
+    const plan = cached as DayPlan;
+    // Tasks added since: slot them in by rule score; finished ones drop out.
+    const known = new Set(plan.ranking.map((r) => r.id));
+    const fresh = rules.filter((r) => !known.has(r.id));
+    const kept = plan.ranking.filter((r) => ids.has(r.id));
+    const all = [...kept];
+    for (const f of fresh) {
+      const at = all.findIndex((r) => r.score < f.score);
+      all.splice(at < 0 ? all.length : at, 0, { ...f, group: null });
+    }
+    return { ...plan, ranking: all };
+  }
+
+  let ranking = ruleGroups(tasks, rules);
+  let provider = "rules";
+  if (aiConfigured() && tasks.length) {
+    const cats = new Map((await visibleCategories(userId)).map((c) => [c.id, c.name]));
+    const { profile } = await getProfile(userId, tasks);
+    const top = rules.slice(0, MAX_TASKS_SENT);
+    const byId = new Map(tasks.map((t) => [t.id, t]));
+    const payload = top.map((r) => {
+      const t = byId.get(r.id)!;
+      const ms = t.milestones || [];
+      return {
+        id: t.id,
+        title: t.title,
+        notes: t.description.replace(/\s+/g, " ").slice(0, 300),
+        category: cats.get(t.category_id || "") || null,
+        due: t.due_date,
+        moved: t.due_moves || 0,
+        created: t.created_at.slice(0, 10),
+        last_change: t.updated_at.slice(0, 10),
+        status: t.status,
+        milestones: ms.length ? `${ms.filter((m) => m.done).length}/${ms.length}` : null,
+        rule_score: r.score,
+      };
+    });
+    const out = await askJson(RANK_SYSTEM, `Today is ${day}.\n\nWorking-style profile:\n${profile || "(none yet)"}\n\nTasks:\n${JSON.stringify(payload)}`);
+    if (out) {
+      const ordered = merge(top, out.data);
+      const rest = ruleGroups(tasks, rules.slice(MAX_TASKS_SENT));
+      ranking = [...ordered, ...rest];
+      provider = out.provider;
+    }
+  }
+
+  const dismissed = cached?.dismissed && Array.isArray(cached.dismissed) ? (cached.dismissed as string[]) : [];
+  const row = { user_id: userId, day, ranking, dismissed, provider, created_at: new Date().toISOString() };
+  await db.from("tracker_ai_plan").upsert(row, { onConflict: "user_id,day" });
+  // Keep two weeks of plans.
+  await db.from("tracker_ai_plan").delete().eq("user_id", userId).lt("day", new Date(Date.now() - 14 * 86_400_000).toISOString().slice(0, 10));
+  return { day, provider, ranking, dismissed, created_at: row.created_at };
+}
+
+export async function dismissSuggestion(userId: string, taskId: string) {
+  const db = driveDb();
+  const day = todayIST();
+  const { data } = await db.from("tracker_ai_plan").select("dismissed").eq("user_id", userId).eq("day", day).maybeSingle();
+  if (!data) return;
+  const list = Array.isArray(data.dismissed) ? (data.dismissed as string[]) : [];
+  if (!list.includes(taskId)) await db.from("tracker_ai_plan").update({ dismissed: [...list, taskId] }).eq("user_id", userId).eq("day", day);
+}
+
+/* ── Get unstuck: split a task into small first steps ── */
+
+const STEPS_SYSTEM =
+  "You help someone start a task they keep putting off. Split it into 3 to 6 small, concrete steps, " +
+  "each doable in under 30 minutes, the first one tiny (5 minutes). Use the task's own words. " +
+  'Reply only with JSON: {"steps": ["...", "..."]}. Each step under 70 characters, no numbering.';
+
+/** Small first steps for a task, or null when no AI is available. */
+export async function breakDown(task: TrackerTask): Promise<{ steps: string[]; provider: Provider } | null> {
+  const done = (task.milestones || []).filter((m) => m.done).map((m) => m.title);
+  const user = JSON.stringify({
+    title: task.title.slice(0, 200),
+    notes: (task.description || "").slice(0, 600),
+    due: task.due_date,
+    steps_already_done: done.slice(0, 12),
+  });
+  const answer = await askJson(STEPS_SYSTEM, user);
+  if (!answer) return null;
+  const raw = (answer.data as { steps?: unknown })?.steps;
+  const steps = Array.isArray(raw)
+    ? raw.filter((s): s is string => typeof s === "string").map((s) => s.trim().slice(0, 120)).filter(Boolean).slice(0, 6)
+    : [];
+  return steps.length ? { steps, provider: answer.provider } : null;
+}
+
+/* ── Draft a task from an email ── */
+
+const DRAFT_SYSTEM =
+  "You turn a work email into one task for the person who received it. Write in plain, short English. " +
+  "title: what they need to do, starting with a verb, under 70 characters (not the email subject). " +
+  "milestones: 2 to 6 concrete steps in order, each under 70 characters; empty if the task is a single step. " +
+  "summary: 1 to 3 short lines of the key facts (who wants what, by when, numbers, links mentioned). " +
+  'timeline: "immediate" if it needs action within a day or two, "short" within weeks, "long" otherwise. ' +
+  "due: a YYYY-MM-DD date only if the email states or clearly implies a deadline (use the given today and email date to resolve words like Friday), else null. " +
+  "category: the best match from the given list of category names, or null. " +
+  'Reply only with JSON: {"title": "", "summary": "", "milestones": [], "timeline": "short", "due": null, "category": null}.';
+
+export interface EmailDraft {
+  title: string;
+  summary: string;
+  milestones: string[];
+  timeline: "immediate" | "short" | "long";
+  due: string | null;
+  categoryId: string | null;
+  provider: Provider;
+}
+
+/** Hide addresses and phone numbers before the text leaves for the AI. */
+function redact(s: string): string {
+  return s
+    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "[email]")
+    .replace(/(\+?\d[\d\s-]{8,}\d)/g, "[number]");
+}
+
+export async function draftFromEmail(input: {
+  subject: string;
+  text: string;
+  date: string | null;
+  categories: { id: string; name: string }[];
+}): Promise<EmailDraft | null> {
+  const user = JSON.stringify({
+    today: todayIST(),
+    email_date: input.date ? input.date.slice(0, 10) : null,
+    subject: redact(input.subject).slice(0, 300),
+    body: redact(input.text).slice(0, 6000),
+    categories: input.categories.map((c) => c.name).slice(0, 40),
+  });
+  const answer = await askJson(DRAFT_SYSTEM, user);
+  if (!answer) return null;
+  const d = (answer.data || {}) as Record<string, unknown>;
+  const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+  const title = str(d.title, 200);
+  if (!title) return null;
+  const milestones = Array.isArray(d.milestones)
+    ? d.milestones.map((m) => str(m, 120)).filter(Boolean).slice(0, 6)
+    : [];
+  const timeline = d.timeline === "immediate" || d.timeline === "long" ? d.timeline : "short";
+  const due = typeof d.due === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d.due) ? d.due : null;
+  const catName = str(d.category, 80).toLowerCase();
+  const cat = catName ? input.categories.find((c) => c.name.toLowerCase() === catName) : undefined;
+  return { title, summary: str(d.summary, 600), milestones, timeline, due, categoryId: cat?.id ?? null, provider: answer.provider };
+}

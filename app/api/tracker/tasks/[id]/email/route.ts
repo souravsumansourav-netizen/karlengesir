@@ -6,6 +6,7 @@ import { serveError, serveStoredFile } from "@/lib/storage/serve";
 import {
   TASK_COLUMNS,
   displayNames,
+  getEditableTask,
   getVisibleTask,
   publicTask,
   requireTrackerUser,
@@ -23,7 +24,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   const { id } = await ctx.params;
 
   try {
-    const task = await getVisibleTask(id, auth.userId);
+    const task = await getEditableTask(id, auth.userId);
     if (!task) return NextResponse.json({ error: "Task not found" }, { status: 404 });
 
     const form = await request.formData();

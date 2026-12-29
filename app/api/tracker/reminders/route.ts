@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { driveDb } from "@/lib/drive/server";
-import { getVisibleTask, requireTrackerUser } from "@/lib/tracker/server";
+import { getEditableTask, requireTrackerUser } from "@/lib/tracker/server";
 import type { TaskReminder } from "@/lib/tracker/types";
 
 export const dynamic = "force-dynamic";
@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
     if (!Number.isFinite(at)) return NextResponse.json({ error: "Pick a time." }, { status: 400 });
     if (at < Date.now() - 60_000) return NextResponse.json({ error: "That time has already passed." }, { status: 400 });
     if (at > Date.now() + 366 * 86_400_000) return NextResponse.json({ error: "Pick a time within the next year." }, { status: 400 });
-    if (!(await getVisibleTask(taskId, auth.userId))) return NextResponse.json({ error: "Task not found." }, { status: 404 });
+    if (!(await getEditableTask(taskId, auth.userId))) return NextResponse.json({ error: "Task not found." }, { status: 404 });
 
     const { count } = await table()
       .select("id", { count: "exact", head: true })

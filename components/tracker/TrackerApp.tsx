@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { useTheme } from "@/components/ThemeProvider";
-import { addDays, daysFromToday, friendlyDate, fromISODate, today as todayISO } from "@/lib/tracker/dates";
+import { daysFromToday, friendlyDate, today as todayISO } from "@/lib/tracker/dates";
 import { EmailFormatError, parseEml } from "@/lib/tracker/eml";
 import { EmailViewer, type EmailRef } from "./EmailViewer";
 import { NotifyButton } from "./NotifyButton";
@@ -14,11 +14,11 @@ import {
   TIMELINES,
   TYPES,
   gradientOf,
-  type TaskSpace,
   type TaskStatus,
   type TaskTimeline,
   type TaskType,
   statusFromMilestones,
+  MAX_MILESTONES,
   type TrackerCategory,
   type TrackerMe,
   type TaskReminder,
@@ -28,19 +28,21 @@ import {
 import { CategoryEditor, CategoryMap, IconMap, MiniJourney, StatusTabs } from "./Categories";
 import { TaskSheet, type EmailSource, type TaskDraft } from "./TaskSheet";
 import { STACK_MAX, TaskRail, TaskStack } from "./TaskStack";
-import { Clay, CLAY_FOR, ClayWall } from "./Clay";
-import { CategoryCover, CoverHero } from "./Cover";
-import { SCENES } from "./Landscape";
+import { CategoryCover } from "./Cover";
 import { formatShort, ReminderPicker } from "./Reminders";
 import { InboxPanel, type InboxItem, type InboxState } from "./InboxPanel";
 import { TaskView } from "./TaskView";
 import { TodaySheet, type TodayEntry } from "./TodaySheet";
+import { SharedBoard } from "./SharedBoard";
+import { MyDayView, type DayActions } from "./MyDayView";
+import { AiProfile } from "./AiProfile";
+import { DueList, DueSheet, SuggestList, type Suggestion } from "./MyDay";
+import { ruleScore, SMART_GROUPS, type AiPlan } from "@/lib/tracker/score";
 import {
   IconApps,
   IconCalendar,
   IconBell,
   IconCheck,
-  IconLock,
   IconMail,
   IconMoon,
   IconPencil,
@@ -55,7 +57,6 @@ import {
   IconList,
   IconChevron,
   IconFolder,
-  IconCalendarAlert,
   IconDoneCircle,
   IconFilter,
   IconUpNext,
@@ -105,10 +106,11 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
-type SortBy = "priority" | "due" | "newest";
+type SortBy = "smart" | "priority" | "due" | "newest";
 type ViewMode = "stack" | "list";
 type DueFilter = "overdue" | "week" | null;
 const SORTS: { key: SortBy; label: string }[] = [
+  { key: "smart", label: "Smart order" },
   { key: "priority", label: "Priority" },
   { key: "due", label: "Due date" },
   { key: "newest", label: "Newest first" },
@@ -133,7 +135,7 @@ function sortTasks(list: TrackerTask[], status: TaskStatus, by: SortBy = "priori
 }
 
 type SheetState =
-  | { mode: "create"; draft: TaskDraft; email?: EmailSource | null; inboxId?: string }
+  | { mode: "create"; draft: TaskDraft; email?: EmailSource | null; inboxId?: string; planFor?: string; aiDrafted?: string }
   | { mode: "edit"; task: TrackerTask };
 
 export function TrackerApp() {
@@ -142,7 +144,14 @@ export function TrackerApp() {
   const [tasks, setTasks] = useState<TrackerTask[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [space, setSpace] = useState<TaskSpace>("shared");
+  /** The shared board: everyone's shared tasks, to add to your own board. */
+  const [sharedOpen, setSharedOpen] = useState(false);
+  /** Today's order from the AI (or the rules when it's unavailable). */
+  const [aiPlan, setAiPlan] = useState<AiPlan | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  /** The due / overdue task whose deadline sheet is open. */
+  const [dueSheet, setDueSheet] = useState<string | null>(null);
   const [mailView, setMailView] = useState<EmailRef | null>(null);
   /** Forwarded emails waiting to become tasks. */
   const [inbox, setInbox] = useState<InboxState | null>(null);
@@ -168,8 +177,8 @@ export function TrackerApp() {
   const [todayOpen, setTodayOpen] = useState(false);
   const [todayReady, setTodayReady] = useState(false);
   const [dueFilter, setDueFilter] = useState<DueFilter>(null);
-  const [sortBy, setSortBy] = useState<SortBy>("priority");
-  const [view, setView] = useState<ViewMode>("stack");
+  const [sortBy, setSortBy] = useState<SortBy>("smart");
+  const [view, setView] = useState<ViewMode>("list");
   const [menu, setMenu] = useState<"sort" | "view" | "filter" | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [navOpen, setNavOpen] = useState(false);
@@ -195,6 +204,7 @@ export function TrackerApp() {
         api<{ items: TaskReminder[] }>("/api/tracker/reminders").catch(() => null),
       ]);
       api<InboxState>("/api/tracker/inbox").then(setInbox).catch(() => {});
+      if (!quiet) api<AiPlan>("/api/tracker/ai").then(setAiPlan).catch(() => {});
       setMe(d.me);
       setTasks(d.tasks);
       if (c) setCategories(c.categories);
@@ -214,12 +224,10 @@ export function TrackerApp() {
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem("tk-space");
-      if (saved === "shared" || saved === "private") setSpace(saved);
-      const v = localStorage.getItem("tk-view");
+      const v = localStorage.getItem("tk-view-v2");
       if (v === "stack" || v === "list") setView(v);
       const so = localStorage.getItem("tk-sort");
-      if (so === "priority" || so === "due" || so === "newest") setSortBy(so);
+      if (so === "smart" || so === "priority" || so === "due" || so === "newest") setSortBy(so);
     } catch {
       /* ignore */
     }
@@ -244,33 +252,25 @@ export function TrackerApp() {
     }
   };
 
-  const chooseSpace = (s: TaskSpace) => {
-    setSpace(s);
-    setCatFilter(null);
-    setDueFilter(null);
-    try {
-      localStorage.setItem("tk-space", s);
-    } catch {
-      /* ignore */
-    }
-  };
 
   /* ── Today (each person's own list) ── */
-  const todayIds = useMemo(() => new Set(todayItems.map((i) => i.task_id)), [todayItems]);
+  /** Planned for today or carried over (later days are only shown on My day). */
+  const currentItems = useMemo(() => todayItems.filter((i) => !todayDate || i.planned_on <= todayDate), [todayItems, todayDate]);
+  const todayIds = useMemo(() => new Set(currentItems.map((i) => i.task_id)), [currentItems]);
   const todayEntries = useMemo<TodayEntry[]>(() => {
     const byId = new Map(tasks.map((t) => [t.id, t]));
-    return todayItems
+    return currentItems
       .map((item) => ({ item, task: byId.get(item.task_id) }))
       .filter((e): e is TodayEntry => !!e.task)
       .sort((a, b) => a.item.position - b.item.position);
-  }, [todayItems, tasks]);
+  }, [currentItems, tasks]);
   const todayLeft = todayEntries.filter((e) => e.task.status !== "done").length;
   const todayCandidates = useMemo(
     () =>
       tasks
-        .filter((t) => t.status !== "done" && !todayIds.has(t.id) && (t.space === "shared" || t.owner_id === me?.id))
+        .filter((t) => t.status !== "done" && !todayIds.has(t.id) && t.on_board)
         .sort((a, b) => TIMELINE_RANK[a.timeline] - TIMELINE_RANK[b.timeline]),
-    [tasks, todayIds, me]
+    [tasks, todayIds]
   );
 
   /** A small sun flies from the card to the Today pill, so you see where it went. */
@@ -300,13 +300,13 @@ export function TrackerApp() {
     };
   };
 
-  const addToday = async (t: TrackerTask, from?: HTMLElement | null) => {
+  const addToday = async (t: TrackerTask, from?: HTMLElement | null, suggested = false) => {
     if (todayIds.has(t.id)) return;
     const temp: TodayItem = { task_id: t.id, planned_on: todayDate || new Date().toISOString().slice(0, 10), position: Number.MAX_SAFE_INTEGER };
     setTodayItems((list) => [...list, temp]);
     flyToPill(from);
     try {
-      const { item } = await api<{ item: TodayItem }>("/api/tracker/today", { method: "POST", body: JSON.stringify({ taskId: t.id }) });
+      const { item } = await api<{ item: TodayItem }>("/api/tracker/today", { method: "POST", body: JSON.stringify({ taskId: t.id, suggested }) });
       setTodayItems((list) => list.map((i) => (i.task_id === t.id ? item : i)));
     } catch (err) {
       setTodayItems((list) => list.filter((i) => i.task_id !== t.id));
@@ -324,6 +324,141 @@ export function TrackerApp() {
       toast.error(err instanceof Error ? err.message : "Could not remove from Today");
     }
   };
+
+  /** A toast with an Undo button. */
+  const undoToast = (message: string, undo: () => void) =>
+    toast(
+      (tt) => (
+        <span className="tk-undo">
+          {message}
+          <button
+            type="button"
+            onClick={() => {
+              toast.dismiss(tt.id);
+              undo();
+            }}
+          >
+            Undo
+          </button>
+        </span>
+      ),
+      { duration: 5000 }
+    );
+
+  /** Plan a task for a day (optionally as the day's main focus). */
+  const planTask = async (t: TrackerTask, day: string, opts: { focus?: boolean; quiet?: boolean } = {}) => {
+    const before = todayItems;
+    const prev = before.find((i) => i.task_id === t.id);
+    const minPos = Math.min(0, ...before.map((i) => i.position));
+    const temp: TodayItem = { task_id: t.id, planned_on: day, position: opts.focus ? minPos - 1 : prev && prev.planned_on === day ? prev.position : Number.MAX_SAFE_INTEGER };
+    setTodayItems((list) => [...list.filter((i) => i.task_id !== t.id), temp]);
+    try {
+      const { item } = await api<{ item: TodayItem }>("/api/tracker/today", { method: "POST", body: JSON.stringify({ taskId: t.id, day, focus: !!opts.focus }) });
+      setTodayItems((list) => list.map((i) => (i.task_id === t.id ? item : i)));
+      if (!opts.quiet) {
+        const label = opts.focus ? "Focus updated" : `Planned for ${day === todayISO() ? "today" : friendlyDate(day).toLowerCase() === "tomorrow" ? "tomorrow" : friendlyDate(day)}`;
+        undoToast(label, async () => {
+          // Put everything back as it was: the day, and the order.
+          setTodayItems(before);
+          try {
+            if (!prev) await api(`/api/tracker/today?taskId=${encodeURIComponent(t.id)}`, { method: "DELETE" });
+            else {
+              if (prev.planned_on !== day && prev.planned_on >= todayISO()) {
+                await api("/api/tracker/today", { method: "POST", body: JSON.stringify({ taskId: t.id, day: prev.planned_on }) });
+              }
+              const order = [...before].sort((a, b) => a.position - b.position).map((i) => i.task_id);
+              await api("/api/tracker/today", { method: "PATCH", body: JSON.stringify({ order }) });
+            }
+          } catch {
+            toast.error("Couldn't undo that");
+            load(true);
+          }
+        });
+      }
+    } catch (err) {
+      setTodayItems(before);
+      toast.error(err instanceof Error ? err.message : "Couldn't plan it");
+    }
+  };
+  /** Off the plan, back to your list. */
+  const unplanTask = async (t: TrackerTask, quiet = false) => {
+    const before = todayItems;
+    const prev = before.find((i) => i.task_id === t.id);
+    setTodayItems((list) => list.filter((i) => i.task_id !== t.id));
+    try {
+      await api(`/api/tracker/today?taskId=${encodeURIComponent(t.id)}`, { method: "DELETE" });
+      if (!quiet && prev) undoToast("Moved back to your list", () => planTask(t, prev.planned_on < todayISO() ? todayISO() : prev.planned_on, { quiet: true }));
+    } catch (err) {
+      setTodayItems(before);
+      toast.error(err instanceof Error ? err.message : "Couldn't move it");
+    }
+  };
+
+  /* ── My day: what's due, and suggestions ── */
+  /** How many open tasks a day should have before we stop suggesting more. */
+  const DAY_TARGET = 3;
+  const dueNow = useMemo(() => {
+    const now = todayISO();
+    return tasks
+      .filter((t) => t.on_board && t.status !== "done" && !!t.due_date && t.due_date <= now && !todayIds.has(t.id))
+      .sort((a, b) => (a.due_date || "").localeCompare(b.due_date || ""));
+  }, [tasks, todayIds]);
+  const suggestions = useMemo<Suggestion[]>(() => {
+    if (!aiPlan) return [];
+    const room = DAY_TARGET - todayEntries.filter((e) => e.task.status !== "done").length;
+    if (room <= 0) return [];
+    const byId = new Map(tasks.map((t) => [t.id, t]));
+    const dueIds = new Set(dueNow.map((t) => t.id));
+    const out: Suggestion[] = [];
+    for (const r of aiPlan.ranking) {
+      const t = byId.get(r.id);
+      if (!t || !t.on_board || t.status === "done" || todayIds.has(t.id) || dueIds.has(t.id) || aiPlan.dismissed.includes(t.id)) continue;
+      if (r.group === "drop" || r.group === "waiting") continue;
+      // Changed since the AI looked at it: its old reason may be stale, so use today's rule reason.
+      const stale = Date.parse(t.updated_at) > Date.parse(aiPlan.created_at);
+      out.push({ task: t, reason: stale ? ruleScore(t, todayISO()).reason : r.reason });
+      if (out.length >= room) break;
+    }
+    return out;
+  }, [aiPlan, tasks, todayIds, todayEntries, dueNow]);
+
+  const dismissSuggestion = (t: TrackerTask) => {
+    setAiPlan((p) => (p ? { ...p, dismissed: [...p.dismissed, t.id] } : p));
+    api("/api/tracker/ai", { method: "POST", body: JSON.stringify({ action: "dismiss", taskId: t.id }) }).catch(() => {});
+  };
+  const refreshAi = async () => {
+    setAiBusy(true);
+    try {
+      setAiPlan(await api<AiPlan>("/api/tracker/ai", { method: "POST", body: JSON.stringify({ action: "refresh" }) }));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't re-sort right now");
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  /* ── The shared board ── */
+  const [boardBusy, setBoardBusy] = useState<string | null>(null);
+  const addToBoard = async (t: TrackerTask) => {
+    setBoardBusy(t.id);
+    try {
+      await api("/api/tracker/board", { method: "POST", body: JSON.stringify({ taskId: t.id }) });
+      setTasks((list) => list.map((x) => (x.id === t.id ? { ...x, on_board: true, board_count: x.board_count + 1 } : x)));
+      toast.success("Added to your board");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't add it");
+    } finally {
+      setBoardBusy(null);
+    }
+  };
+  const removeFromBoard = async (t: TrackerTask) => {
+    await api("/api/tracker/board", { method: "DELETE", body: JSON.stringify({ taskId: t.id }) });
+    setTasks((list) => list.map((x) => (x.id === t.id ? { ...x, on_board: false, board_count: Math.max(0, x.board_count - 1) } : x)));
+    setTodayItems((list) => list.filter((i) => i.task_id !== t.id));
+    setReminders((list) => list.filter((r) => r.task_id !== t.id));
+    toast.success("Removed from your board");
+  };
+  const newShared = tasks.filter((t) => t.space === "shared" && t.status !== "done" && !t.on_board && Date.now() - Date.parse(t.created_at) < 7 * 86_400_000).length;
 
   const reorderToday = async (ids: string[]) => {
     const before = todayItems;
@@ -379,10 +514,11 @@ export function TrackerApp() {
 
   /* ── derived ── */
   const peekTask = peek ? tasks.find((t) => t.id === peek.id) ?? null : null;
-  const inSpace = useMemo(
-    () => tasks.filter((t) => (space === "shared" ? t.space === "shared" : t.space === "private" && t.owner_id === me?.id)),
-    [tasks, space, me]
-  );
+  /** Your board: your own tasks, plus shared tasks you added. */
+  const inSpace = useMemo(() => tasks.filter((t) => t.on_board), [tasks]);
+  /** Where each task sits in today's AI order (lower = sooner). */
+  const aiIndex = useMemo(() => new Map((aiPlan?.ranking || []).map((r, i) => [r.id, i])), [aiPlan]);
+  const aiInfo = useMemo(() => new Map((aiPlan?.ranking || []).map((r) => [r.id, r])), [aiPlan]);
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return inSpace.filter(
@@ -399,8 +535,8 @@ export function TrackerApp() {
     );
   }, [inSpace, timelineFilter, typeFilter, dueFilter, query]);
 
-  /** Categories usable in this space: built-ins plus ones added here. */
-  const spaceCats = useMemo(() => categories.filter((c) => c.space === "both" || c.space === space), [categories, space]);
+  /** Every category you can see: built-in, shared, and your own. */
+  const spaceCats = categories;
   const catOf = useCallback(
     (t: TrackerTask) => (t.category_id && spaceCats.some((c) => c.id === t.category_id) ? t.category_id : "none"),
     [spaceCats]
@@ -424,7 +560,24 @@ export function TrackerApp() {
     const isLate = (t: TrackerTask) => tab !== "done" && !!t.due_date && daysFromToday(t.due_date) < 0;
     const late = inCat.filter(isLate);
     const rest = inCat.filter((t) => !isLate(t));
-    const groups: { id: TaskTimeline | "overdue"; name: string; hint: string; list: TrackerTask[] }[] = [
+    if (sortBy === "smart" && tab !== "done") {
+      // AI order: overdue first, then the main list, then the smart groups.
+      const bySmart = (l: TrackerTask[]) => [...l].sort((a, b) => (aiIndex.get(a.id) ?? 1e6) - (aiIndex.get(b.id) ?? 1e6));
+      const grouped = new Map<string, TrackerTask[]>();
+      const main: TrackerTask[] = [];
+      for (const t of bySmart(rest)) {
+        const g = aiInfo.get(t.id)?.group;
+        if (g) grouped.set(g, [...(grouped.get(g) || []), t]);
+        else main.push(t);
+      }
+      const smart: { id: string; name: string; hint: string; list: TrackerTask[] }[] = [
+        { id: "overdue", name: "Overdue", hint: "Past their due date", list: bySmart(late) },
+        { id: "next", name: "Up next", hint: aiPlan?.provider && aiPlan.provider !== "rules" ? "Ordered by AI" : "Ordered by deadline and urgency", list: main },
+        ...SMART_GROUPS.map((g) => ({ id: g.key, name: g.label, hint: g.hint, list: grouped.get(g.key) || [] })),
+      ];
+      return smart.filter((g) => g.list.length > 0);
+    }
+    const groups: { id: string; name: string; hint: string; list: TrackerTask[] }[] = [
       { id: "overdue", name: "Overdue", hint: "Past their due date", list: sortTasks(late, tab, "due") },
       ...TIMELINES.map((tl) => ({
         id: tl.key,
@@ -434,7 +587,7 @@ export function TrackerApp() {
       })),
     ];
     return groups.filter((g) => g.list.length > 0);
-  }, [inTab, catFilter, catOf, tab, sortBy]);
+  }, [inTab, catFilter, catOf, tab, sortBy, aiIndex, aiInfo, aiPlan]);
   const shownCount = sections.reduce((a, g) => a + g.list.length, 0);
   const catInfo = (id: string) => (id === "none" ? { name: "Uncategorised", color: "#8e8e93" } : spaceCats.find((c) => c.id === id));
 
@@ -490,7 +643,7 @@ export function TrackerApp() {
                 <IconSun size={14} />
               </button>
             )}
-            {space === "shared" && t.owner_name && (
+            {t.owner_id !== me?.id && t.owner_name && (
               <span className="tk-avatar tk-avatar--sm" title={`Added by ${t.owner_name}`} style={colourOf(t.owner_id)}>
                 {t.owner_name.slice(0, 1).toUpperCase()}
               </span>
@@ -568,6 +721,54 @@ export function TrackerApp() {
     toggleDone(t);
   };
 
+  /** What My day can do to a task. */
+  const dayActions: DayActions = {
+    toggleDone: (t) => {
+      const wasDone = t.status === "done";
+      if (!wasDone) celebrate(null);
+      update(t.id, { status: wasDone ? "doing" : "done" })
+        .then(() => undoToast(wasDone ? "Task reopened" : "Task completed", () => update(t.id, { status: t.status }).catch(() => {})))
+        .catch(() => {});
+    },
+    plan: (t, day, opts) => planTask(t, day, opts),
+    unplan: (t) => unplanTask(t),
+    open: (t) => setPeek({ id: t.id, x: window.innerWidth / 2, y: window.innerHeight / 2 }),
+    edit: (t) => setSheet({ mode: "edit", task: t }),
+    remove: (t) => {
+      if (t.owner_id !== me?.id) {
+        removeFromBoard(t).catch((e) => toast.error(e instanceof Error ? e.message : "Couldn't remove it"));
+        return;
+      }
+      if (window.confirm(`Delete “${t.title}” for everyone? This can't be undone.`)) remove(t.id);
+    },
+    changeDeadline: (t) => setDueSheet(t.id),
+    newTask: (day) => setSheet({ mode: "create", draft: blankDraft(), planFor: day }),
+    breakDown: async (t) => {
+      const { steps } = await api<{ steps: string[] }>("/api/tracker/ai/unstuck", { method: "POST", body: JSON.stringify({ taskId: t.id }) });
+      return steps;
+    },
+    addSteps: async (t, steps) => {
+      const room = Math.max(0, MAX_MILESTONES - t.milestones.length);
+      const added = steps.slice(0, room).map((title) => ({ id: crypto.randomUUID(), title, done: false, done_on: null }));
+      if (!added.length) {
+        toast.error(`A task can have up to ${MAX_MILESTONES} steps`);
+        return;
+      }
+      const milestones = [...t.milestones, ...added];
+      const patch: Partial<TaskDraft> = { milestones };
+      const status = statusFromMilestones(milestones, t.status);
+      if (status !== t.status) patch.status = status;
+      await update(t.id, patch);
+      toast.success(`Added ${added.length} ${added.length === 1 ? "step" : "steps"}`);
+    },
+  };
+  /** Why a task matters now: the AI's line if it's fresh, else the rules'. */
+  const reasonOf = (t: TrackerTask) => {
+    const r = aiInfo.get(t.id);
+    if (r && aiPlan && t.updated_at <= aiPlan.created_at) return r.reason;
+    return ruleScore(t, todayISO()).reason || null;
+  };
+
   /** Card colours: the same gradient as the stacked cards (a chosen colour, else the timeline's). */
   const tileColours = (t: TrackerTask): { from: string; to: string; ink: "dark" | "light" } => {
     if (t.status === "done") return { from: "#d8d8de", to: "#9a9aa2", ink: "light" };
@@ -613,6 +814,7 @@ export function TrackerApp() {
           ["--g-hi" as string]: mesh.hi,
           ["--g-mid" as string]: mesh.mid,
           ["--g-deep" as string]: mesh.deep,
+          ["--tint" as string]: isDone ? "#a1a1aa" : t.gradient ? gradientOf(t).to : cat?.color || gradientOf(t).to,
           ["--ci" as string]: Math.min(i, 10),
           ["--back" as string]: Math.min(n - 1 - i, 6),
         }}
@@ -627,54 +829,57 @@ export function TrackerApp() {
           }
         }}
       >
-        <span className="tc-face" aria-hidden="true">
-          <Clay kind={CLAY_FOR[gradientOf(t).key] ?? "blob"} colour={mesh.mid} />
-        </span>
+        <span className="tc-wash" aria-hidden="true" />
+        <button
+          type="button"
+          className={`tc-check ${isDone ? "is-on" : ""}`}
+          aria-label={isDone ? "Mark not done" : "Mark done"}
+          onClick={(e) => {
+            e.stopPropagation();
+            markDone(t, e.currentTarget);
+          }}
+        >
+          <IconCheck size={13} />
+        </button>
         <div className="tc-body">
-        <div className="tc-card__top">
           <h3 className="tc-card__title">{t.title}</h3>
-          {when && <span className={`tc-due ${overdue ? "is-late" : soon ? "is-soon" : ""}`}>{when}</span>}
-        </div>
-        <p className="tc-card__eyebrow">
-          {cat && (
-            <span className="tc-cat" style={{ ["--cat" as string]: cat.color }}>
-              {cat.name}
+          <div className="tc-pills">
+            <span className="tc-pill tc-pill--cat">
+              <i />
+              {cat ? cat.name : "No category"}
             </span>
-          )}
-          <span>{typeLabel(t.type)}</span>
-        </p>
-        <div className="tc-card__foot">
-          <button
-            type="button"
-            className={`tc-check ${isDone ? "is-on" : ""}`}
-            aria-label={isDone ? "Mark not done" : "Mark done"}
-            onClick={(e) => {
-              e.stopPropagation();
-              markDone(t, e.currentTarget);
-            }}
-          >
-            <IconCheck size={13} />
-          </button>
-          {ms.length > 0 ? (
-            <span className="tc-track" aria-label={`${doneMs} of ${ms.length} steps done`}>
-              <span className="tc-track__dots" aria-hidden="true">
-                {ms.slice(0, 8).map((m) => (
-                  <i key={m.id} className={m.done ? "is-done" : m === next ? "is-next" : ""} />
-                ))}
+            {when && <span className={`tc-pill ${overdue ? "is-late" : soon ? "is-soon" : ""}`}>{when}</span>}
+            {!isDone && t.timeline === "immediate" && (
+              <span className="tc-pill is-now">
+                <svg width="9" height="11" viewBox="0 0 10 12" aria-hidden="true"><path d="M6 0 0 7h4l-1 5 6-7H5l1-5Z" fill="currentColor" /></svg>
+                Now
               </span>
-              {doneMs}/{ms.length}
-            </span>
-          ) : (
-            <span className="tc-track tc-track--none">{isDone ? "Done" : "No steps"}</span>
+            )}
+            {ms.length > 0 && <span className="tc-pill">{doneMs}/{ms.length} steps</span>}
+            {!isDone && rem && (
+              <span className="tc-pill" title={`Reminder: ${rem.length > 1 ? `${rem.length} set` : formatShort(rem[0].remind_at)}`}>
+                <IconBell size={11} />
+                {formatShort(rem[0].remind_at)}
+                {rem.length > 1 && ` +${rem.length - 1}`}
+              </span>
+            )}
+            {t.owner_id !== me?.id && t.owner_name && <span className="tc-pill">From {t.owner_name}</span>}
+          </div>
+          {sortBy === "smart" && !isDone && aiInfo.get(t.id)?.reason && (
+            <p className="tc-why">
+              <svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c.6 4.6 2.9 6.9 7.5 7.5-4.6.6-6.9 2.9-7.5 7.5-.6-4.6-2.9-6.9-7.5-7.5 4.6-.6 6.9-2.9 7.5-7.5Z" fill="currentColor" /></svg>
+              {aiInfo.get(t.id)!.reason}
+            </p>
           )}
-          {!isDone && rem && (
-            <span className="tc-rem" title={`Reminder: ${rem.length > 1 ? `${rem.length} set` : formatShort(rem[0].remind_at)}`}>
-              <IconBell size={12} />
-              {formatShort(rem[0].remind_at)}
-              {rem.length > 1 && <small>+{rem.length - 1}</small>}
+          {ms.length > 0 && (
+            <span className="tc-seg" aria-label={`${doneMs} of ${ms.length} steps done`}>
+              {ms.slice(0, 12).map((m) => (
+                <i key={m.id} className={m.done ? "is-on" : m === next ? "is-next" : ""} />
+              ))}
             </span>
           )}
-          <span className="tk-grow" />
+        </div>
+        <div className="tc-side">
           {t.has_email && (
             <button
               type="button"
@@ -705,92 +910,9 @@ export function TrackerApp() {
               <IconSun size={14} />
             </button>
           )}
-          {space === "shared" && t.owner_name && (
-            <span className="tc-avatar" title={`Added by ${t.owner_name}`} style={colourOf(t.owner_id)}>
-              {t.owner_name.slice(0, 1).toUpperCase()}
-            </span>
-          )}
+          <svg className="tc-chev" width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="M1.5 1.5 6.5 7l-5 5.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
         </div>
-        </div>
-        <svg className="tc-chev" width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="M1.5 1.5 6.5 7l-5 5.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </article>
-    );
-  };
-
-  /* ── Phone Today home: greeting, week strip, big friendly cards ── */
-  const todayHome = () => {
-    const now = todayISO();
-    const day = selDay || now;
-    // Yesterday + today + the next five days, so the strip always looks ahead.
-    const week = Array.from({ length: 7 }, (_, i) => addDays(now, i - 1));
-    const openHere = inSpace.filter((t) => t.status !== "done");
-    const isNow = day === now;
-    const late = isNow ? sortTasks(openHere.filter((t) => t.due_date && daysFromToday(t.due_date) < 0), "todo", "due") : [];
-    const lateIds = new Set(late.map((t) => t.id));
-    const seen = new Set<string>();
-    const planned = (isNow
-      ? [...todayEntries.map((e) => e.task), ...inSpace.filter((t) => t.due_date === now)]
-      : inSpace.filter((t) => t.due_date === day)
-    ).filter((t) => !lateIds.has(t.id) && !seen.has(t.id) && !!seen.add(t.id));
-    const done = planned.filter((t) => t.status === "done").length;
-    const total = planned.length + late.length;
-    const dayName = fromISODate(day).toLocaleDateString("en-IN", { weekday: "long" });
-    const groups = [
-      { key: "late", label: "Overdue", list: late },
-      { key: "day", label: isNow ? "Today" : dayName, list: planned },
-    ].filter((g) => g.list.length);
-    return (
-      <div className="th-home">
-        <div className="th-week" role="tablist" aria-label="This week">
-          {week.map((iso) => {
-            const dt = fromISODate(iso);
-            const has = openHere.some((t) => t.due_date === iso) || (iso === now && todayEntries.some((e) => e.task.status !== "done"));
-            const on = iso === day;
-            return (
-              <button
-                key={iso}
-                type="button"
-                role="tab"
-                aria-selected={on}
-                className={`th-day ${on ? "is-on" : ""} ${iso === now ? "is-today" : ""} ${iso < now ? "is-past" : ""}`}
-                onClick={() => setSelDay(iso)}
-              >
-                <span>{dt.toLocaleDateString("en-IN", { weekday: "short" })}</span>
-                <b>{dt.getDate()}</b>
-                <i className={has ? "is-dot" : ""} aria-hidden="true" />
-              </button>
-            );
-          })}
-        </div>
-
-        <CoverHero
-          className="cv--today"
-          title={isNow ? "Today" : dayName}
-          scene={SCENES[fromISODate(day).getDay() % SCENES.length]}
-          pill={total === 0 ? (isNow ? "Nothing planned yet" : "Nothing due") : isNow ? `${done} of ${total} done` : `${total} ${total === 1 ? "task" : "tasks"} due`}
-          progress={isNow && total > 0 ? done / total : null}
-        />
-
-        {groups.map((g) => (
-          <section key={g.key} className={`th-group th-group--${g.key}`} aria-label={g.label}>
-            {groups.length > 1 && <p className="th-group__label">{g.label}</p>}
-            <div className="tc-grid">{g.list.map((t, i) => renderTile(t, i, g.list.length))}</div>
-          </section>
-        ))}
-
-        {total === 0 && (
-          <div className="tv-empty th-empty">
-            <h2>{isNow ? "A calm day" : `Nothing due ${dayName}`}</h2>
-            <p>{isNow ? "Pick a few tasks to focus on today." : "Enjoy the space — or plan something."}</p>
-          </div>
-        )}
-
-        {isNow && todayReady && (
-          <button type="button" className="th-plan" onClick={() => setTodayOpen(true)}>
-            <IconSun size={16} /> {todayEntries.length ? "Edit today's plan" : "Plan my day"}
-          </button>
-        )}
-      </div>
     );
   };
 
@@ -816,7 +938,7 @@ export function TrackerApp() {
     type: typeFilter || "operational",
     timeline: timelineFilter || "short",
     status: "todo",
-    space,
+    space: "private",
     dueDate: null,
     milestones: [],
     categoryId: catFilter && catFilter !== "none" ? catFilter : null,
@@ -829,7 +951,7 @@ export function TrackerApp() {
     window.setTimeout(() => setFresh((f) => (f === id ? null : f)), 1200);
   };
 
-  const create = async (draft: TaskDraft, email?: EmailSource | null, inboxId?: string) => {
+  const create = async (draft: TaskDraft, email?: EmailSource | null, inboxId?: string, planFor?: string) => {
     try {
       const { task } = await api<{ task: TrackerTask }>("/api/tracker/tasks", {
         method: "POST",
@@ -846,11 +968,11 @@ export function TrackerApp() {
         }
       }
       setTasks((list) => [saved, ...list]);
+      if (planFor) planTask(saved, planFor, { quiet: true });
       if (inboxId) {
         setInbox((b) => (b ? { ...b, items: b.items.filter((x) => x.id !== inboxId) } : b));
         api(`/api/tracker/inbox/${inboxId}`, { method: "PATCH", body: JSON.stringify({ status: "added", taskId: saved.id }) }).catch(() => {});
       }
-      if (draft.space !== space) chooseSpace(draft.space);
       flash(saved.id);
       toast.success("Task added");
     } catch (err) {
@@ -908,7 +1030,7 @@ export function TrackerApp() {
     }
   };
 
-  const importEmail = async (file: File, inboxId?: string) => {
+  const importEmail = async (file: File, inboxId?: string, withAi = false) => {
     if (file.size > EMAIL_MAX_BYTES) {
       toast.error("That email is larger than 20 MB.");
       return;
@@ -921,6 +1043,39 @@ export function TrackerApp() {
       const mail = await parseEml(file);
       const name = /\.eml$/i.test(file.name) ? file.name : `${(mail.subject || "email").slice(0, 80)}.eml`;
       const named = name === file.name ? file : new File([file], name, { type: "message/rfc822" });
+      if (withAi) {
+        try {
+          const ai = await api<{ title: string; summary: string; milestones: string[]; timeline: TaskTimeline; due: string | null; categoryId: string | null; provider: string }>(
+            "/api/tracker/ai/draft",
+            {
+              method: "POST",
+              body: JSON.stringify({
+                subject: mail.subject,
+                text: mail.text,
+                date: mail.date,
+                categories: categories.map((c) => ({ id: c.id, name: c.name })),
+              }),
+            }
+          );
+          setSheet({
+            mode: "create",
+            draft: blankDraft({
+              title: ai.title,
+              description: ai.summary || mail.text,
+              timeline: ai.timeline,
+              dueDate: ai.due,
+              categoryId: ai.categoryId ?? (catFilter && catFilter !== "none" ? catFilter : null),
+              milestones: ai.milestones.map((title) => ({ id: crypto.randomUUID(), title, done: false, done_on: null })),
+            }),
+            email: { file: named, from: mail.from, date: mail.date },
+            inboxId,
+            aiDrafted: ai.provider === "groq" ? "AI (Groq)" : "AI (Gemini)",
+          });
+          return;
+        } catch (err) {
+          toast.error(`${err instanceof Error ? err.message : "The AI couldn't draft it"} Opened the usual form instead.`, { duration: 6000 });
+        }
+      }
       setSheet({
         mode: "create",
         draft: blankDraft({
@@ -959,12 +1114,13 @@ export function TrackerApp() {
     const name = `${(it.subject || "email").replace(/[\\/:*?"<>|]/g, "_").slice(0, 80)}.eml`;
     return new File([await res.blob()], name, { type: "message/rfc822" });
   };
-  const addFromInbox = async (it: InboxItem) => {
+  const addFromInbox = async (it: InboxItem, withAi = false) => {
     setInboxBusy(it.id);
     try {
       const file = await inboxFile(it);
+      if (withAi) await importEmail(file, it.id, true);
       setInboxOpen(false);
-      await importEmail(file, it.id);
+      if (!withAi) await importEmail(file, it.id);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't open that email.");
     } finally {
@@ -1013,9 +1169,8 @@ export function TrackerApp() {
     window.history.replaceState(null, "", url.pathname + url.search + url.hash);
     const t = tasks.find((x) => x.id === id);
     if (!t) return;
-    if (t.space !== space) setSpace(t.space);
     setPeek({ id: t.id, x: window.innerWidth / 2, y: window.innerHeight / 2 });
-  }, [loading, tasks, space]);
+  }, [loading, tasks]);
 
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 640px)");
@@ -1113,7 +1268,7 @@ export function TrackerApp() {
       } else {
         const { category } = await api<{ category: TrackerCategory }>("/api/tracker/categories", {
           method: "POST",
-          body: JSON.stringify({ ...v, space }),
+          body: JSON.stringify({ ...v, space: "private" }),
         });
         setCategories((all) => [...all, category]);
         toast.success(`Added “${category.name}”`);
@@ -1210,6 +1365,9 @@ export function TrackerApp() {
         if (files.length > 1) toast("One email at a time — imported the first.", { icon: "✉️" });
       }}
     >
+      <div className="tk-aurora" aria-hidden="true">
+        <i /> <i /> <i /> <i />
+      </div>
       {/* ── Sidebar: spaces, search, focus, categories ── */}
       <div className={`tk-navscrim ${navOpen ? "is-open" : ""}`} onClick={() => setNavOpen(false)} aria-hidden="true" />
       <aside className={`tk-side ${navOpen ? "is-open" : ""}`} aria-label="Tracker navigation">
@@ -1223,21 +1381,6 @@ export function TrackerApp() {
           </button>
         </div>
 
-        <div className="tk-spaces" role="tablist" aria-label="Space">
-          {(["shared", "private"] as const).map((s) => (
-            <button
-              key={s}
-              type="button"
-              role="tab"
-              aria-selected={space === s}
-              className={space === s ? "is-active" : ""}
-              onClick={() => chooseSpace(s)}
-            >
-              {s === "shared" ? <IconPeople /> : <IconLock />}
-              {s === "shared" ? "Shared" : "Private"}
-            </button>
-          ))}
-        </div>
 
         <label className="tk-search">
           <IconSearch />
@@ -1246,29 +1389,28 @@ export function TrackerApp() {
         </label>
 
         <nav className="tk-side__scroll">
-          <p className="tk-side__label">Focus</p>
-          {todayReady && (
-            <button type="button" className="tk-nav" onClick={() => { setTodayOpen(true); setNavOpen(false); }}>
-              <span className="tk-nav__ico tk-nav__ico--sun"><IconSun size={16} /></span>
-              <span className="tk-nav__name">Today</span>
-              <span className="tk-nav__n">{todayEntries.length ? `${todayEntries.length - todayLeft}/${todayEntries.length}` : 0}</span>
-            </button>
-          )}
           {([
-            { key: "all", label: "Up next", icon: <IconUpNext size={16} />, n: open.length, cls: "", on: !catFilter && !dueFilter && !timelineFilter && tab !== "done" },
-            { key: "overdue", label: "Overdue", icon: <IconCalendarAlert size={16} />, n: stats.overdue, cls: "tk-nav__ico--late", on: dueFilter === "overdue" && !catFilter },
-            { key: "done", label: "Done", icon: <IconDoneCircle size={16} />, n: stats.done, cls: "tk-nav__ico--done", on: tab === "done" && !catFilter && !dueFilter && !timelineFilter },
+            { key: "day", label: "My day", icon: <IconSun size={16} />, n: todayEntries.length ? `${todayEntries.length - todayLeft}/${todayEntries.length}` : 0, cls: "tk-nav__ico--sun", on: phoneView === "today" },
+            { key: "all", label: "All tasks", icon: <IconUpNext size={16} />, n: open.length, cls: "", on: phoneView === "all" && !catFilter && tab !== "done" },
+            { key: "done", label: "Completed", icon: <IconDoneCircle size={16} />, n: stats.done, cls: "tk-nav__ico--done", on: phoneView === "all" && tab === "done" && !catFilter },
           ] as const).map((f) => (
             <button
               key={f.key}
               type="button"
               className={`tk-nav ${f.on ? "is-active" : ""}`}
               aria-current={f.on ? "page" : undefined}
-              onClick={() => focusOn(f.key)}
+              onClick={() => {
+                if (f.key === "day") {
+                  setPhoneView("today");
+                  setSelDay("");
+                  setCatFilter(null);
+                  setNavOpen(false);
+                } else focusOn(f.key);
+              }}
             >
               <span className={`tk-nav__ico ${f.cls}`}>{f.icon}</span>
               <span className="tk-nav__name">{f.label}</span>
-              <span className={`tk-nav__n ${f.key === "overdue" && f.n ? "is-alert" : ""}`}>{f.n}</span>
+              <span className="tk-nav__n">{f.n}</span>
             </button>
           ))}
 
@@ -1340,6 +1482,9 @@ export function TrackerApp() {
           )}
           <span className="tk-side__me">{me?.name}</span>
           <NotifyButton />
+          <button type="button" className="tk-iconbtn tk-ai-btn" onClick={() => setProfileOpen(true)} aria-label="What the AI knows about how you work" title="AI profile: how you work">
+            ✦
+          </button>
           <button type="button" className="tk-iconbtn" onClick={toggle} aria-label="Toggle theme" title="Light / dark">
             {theme === "dark" ? <IconSun /> : <IconMoon />}
           </button>
@@ -1381,14 +1526,14 @@ export function TrackerApp() {
               {catFilter && <span className="tk-h1__cat" style={{ ["--cat" as string]: catInfo(catFilter)?.color }} aria-hidden="true" />}
               {heading}
             </h1>
-            {isPhone && phoneView === "today" && isHome ? (
+            {phoneView === "today" && isHome ? (
               <p className="tk-sub">
-                {new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })} · {space === "shared" ? "Shared" : "Private"}
+                {new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}
               </p>
             ) : isHome && todayEntries.length > 0 ? (
               <div className="tk-progress">
                 <p className="tk-sub">
-                  <b>{todayDone}</b> of {todayEntries.length} done today · {space === "shared" ? "Shared" : "Private"}
+                  <b>{todayDone}</b> of {todayEntries.length} done today
                 </p>
                 <span className="tk-progress__bar" aria-hidden="true">
                   <i style={{ width: `${(todayDone / todayEntries.length) * 100}%` }} />
@@ -1398,7 +1543,7 @@ export function TrackerApp() {
               <p className="tk-sub">
                 {shownCount} {shownCount === 1 ? "task" : "tasks"}
                 {isHome && tab === "todo" ? " to do" : ""}
-                {catFilter && dueFilter ? ` · ${dueFilter === "overdue" ? "Overdue" : "Due in 7 days"}` : ""} · {space === "shared" ? "Shared" : "Private"}
+                {catFilter && dueFilter ? ` · ${dueFilter === "overdue" ? "Overdue" : "Due in 7 days"}` : ""}
               </p>
             )}
           </div>
@@ -1413,7 +1558,7 @@ export function TrackerApp() {
               <IconMail size={16} />
               {!!inbox?.items.length && <span className="tk-badge">{inbox.items.length > 9 ? "9+" : inbox.items.length}</span>}
             </button>
-            {!(isPhone && phoneView === "today") && (<>
+            {phoneView !== "today" && (<>
             {catFilter && (
               <button type="button" className="tk-tool" style={{ ["--cat" as string]: catInfo(catFilter)?.color }} onClick={() => setMapCat(catFilter)}>
                 <IconMap /> <span>View map</span>
@@ -1542,7 +1687,7 @@ export function TrackerApp() {
                       aria-checked={view === o.key}
                       onClick={() => {
                         setView(o.key);
-                        remember("tk-view", o.key);
+                        remember("tk-view-v2", o.key);
                         setMenu(null);
                       }}
                     >
@@ -1555,9 +1700,11 @@ export function TrackerApp() {
               )}
             </div>
             </>)}
-            <button type="button" className="tk-btn tk-btn--primary tk-btn--new" onClick={() => setSheet({ mode: "create", draft: blankDraft() })}>
-              <IconPlus size={16} /> <span>New task</span>
-            </button>
+            {phoneView !== "today" && (
+              <button type="button" className="tk-btn tk-btn--primary tk-btn--new" onClick={() => setSheet({ mode: "create", draft: blankDraft() })}>
+                <IconPlus size={16} /> <span>New task</span>
+              </button>
+            )}
             <input
               ref={emailInput}
               type="file"
@@ -1589,7 +1736,7 @@ export function TrackerApp() {
                 setTab("todo");
               }}
             >
-              Today
+              My day
             </button>
             <button type="button" role="tab" aria-selected={phoneView === "all"} className={phoneView === "all" ? "is-on" : ""} onClick={() => setPhoneView("all")}>
               All tasks
@@ -1597,12 +1744,28 @@ export function TrackerApp() {
           </div>
         )}
 
-        {isPhone && phoneView === "today" && !loading && !loadError ? (
-          todayHome()
+        {phoneView === "today" && !loading && !loadError ? (
+          <MyDayView
+            today={todayDate || todayISO()}
+            day={selDay || todayDate || todayISO()}
+            setDay={setSelDay}
+            meId={me?.id ?? null}
+            tasks={inSpace}
+            items={todayItems}
+            categories={categories}
+            actions={dayActions}
+            reasonOf={reasonOf}
+            suggestions={suggestions}
+            aiProvider={aiPlan?.provider || "rules"}
+            aiBusy={aiBusy}
+            onAccept={(t) => addToday(t, null, true)}
+            onDismiss={dismissSuggestion}
+            onRefresh={refreshAi}
+          />
         ) : (<>
         {catFilter && !loading && !loadError && (
           <CategoryCover
-            key={`${space}-${catFilter}`}
+            key={`board-${catFilter}`}
             id={catFilter}
             name={catInfo(catFilter)?.name ?? "Category"}
             count={inSpace.filter((t) => t.status !== "done" && catOf(t) === catFilter).length}
@@ -1620,8 +1783,7 @@ export function TrackerApp() {
               )}
             </div>
           );
-          // The character wall sits over the list; category pages have their cover instead.
-          return view === "list" && !catFilter && !loading ? <ClayWall>{controls}</ClayWall> : controls;
+          return controls;
         })()}
 
         {/* ── Sections: one per timeline ── */}
@@ -1638,7 +1800,7 @@ export function TrackerApp() {
             {[0, 1, 2].map((i) => <div key={i} className="tk-card tk-card--skeleton" aria-hidden="true" />)}
           </div>
         ) : (
-          <div key={`${tab}-${catFilter}-${space}-${view}-${dueFilter}`} className={`tv-sections tv-sections--${view}`}>
+          <div key={`${tab}-${catFilter}-${view}-${dueFilter}-${sortBy}`} className={`tv-sections tv-sections--${view}`}>
             {sections.map((g, si) => {
               const shut = collapsed[g.id] ?? (g.id === "long" && sections.length > 1);
               return (
@@ -1725,7 +1887,8 @@ export function TrackerApp() {
           onClick={() =>
             setSheet({
               mode: "create",
-              draft: blankDraft(phoneView === "today" && selDay && selDay !== todayISO() ? { dueDate: selDay } : {}),
+              draft: blankDraft(),
+              ...(phoneView === "today" ? { planFor: selDay && selDay > todayISO() ? selDay : todayISO() } : {}),
             })
           }
         >
@@ -1744,7 +1907,7 @@ export function TrackerApp() {
           timeline={TIMELINES.find((x) => x.key === peekTask.timeline)}
           due={dueWords(peekTask, true)}
           late={peekTask.status !== "done" && !!peekTask.due_date && daysFromToday(peekTask.due_date) < 0}
-          owner={space === "shared" ? peekTask.owner_name : null}
+          owner={peekTask.owner_id !== me?.id ? peekTask.owner_name : null}
           today={todayReady && (peekTask.status !== "done" || todayIds.has(peekTask.id)) ? { on: todayIds.has(peekTask.id), toggle: (el) => (todayIds.has(peekTask.id) ? removeToday(peekTask) : addToday(peekTask, el)) } : null}
           onMail={peekTask.has_email ? () => setMailView({ kind: "task", taskId: peekTask.id, name: peekTask.email_name || "email.eml" }) : undefined}
           onTick={(id) => toggleMilestone(peekTask, id)}
@@ -1784,7 +1947,7 @@ export function TrackerApp() {
         );
       })()}
 
-      {todayReady && (
+      {todayReady && phoneView !== "today" && (
         <>
           <button
             ref={pillRef}
@@ -1813,6 +1976,20 @@ export function TrackerApp() {
             onAdd={(t) => addToday(t)}
             onOpenTask={(t) => setSheet({ mode: "edit", task: t })}
             onReorder={reorderToday}
+            due={dueNow.length ? <DueList tasks={dueNow} categories={categories} onTap={(t) => setDueSheet(t.id)} onDone={(t) => markDone(t)} onPlan={(t) => addToday(t)} /> : null}
+            suggestions={
+              suggestions.length || aiBusy ? (
+                <SuggestList
+                  items={suggestions}
+                  provider={aiPlan?.provider || "rules"}
+                  busy={aiBusy}
+                  onAccept={(t) => addToday(t, null, true)}
+                  onDismiss={dismissSuggestion}
+                  onOpen={(t) => setSheet({ mode: "edit", task: t })}
+                  onRefresh={refreshAi}
+                />
+              ) : null
+            }
           />
         </>
       )}
@@ -1824,6 +2001,7 @@ export function TrackerApp() {
           busyId={inboxBusy}
           onCheck={() => checkMail()}
           onAdd={addFromInbox}
+          onAddAi={(it) => addFromInbox(it, true)}
           onView={readFromInbox}
           onDismiss={dismissFromInbox}
           onImportFile={() => {
@@ -1855,11 +2033,12 @@ export function TrackerApp() {
               : sheet.draft
           }
           email={sheet.mode === "create" ? sheet.email : null}
+          aiDrafted={sheet.mode === "create" ? sheet.aiDrafted ?? null : null}
           canChangeSpace={sheet.mode === "create" || sheet.task.owner_id === me?.id}
           categories={categories}
           onClose={() => setSheet(null)}
           onSave={async (draft) => {
-            if (sheet.mode === "create") return create(draft, sheet.email, sheet.inboxId);
+            if (sheet.mode === "create") return create(draft, sheet.email, sheet.inboxId, sheet.planFor);
             const t = sheet.task;
             const patch: Partial<TaskDraft> = {};
             (Object.keys(draft) as (keyof TaskDraft)[]).forEach((k) => {
@@ -1871,10 +2050,33 @@ export function TrackerApp() {
             });
             if (Object.keys(patch).length) await update(t.id, patch);
           }}
-          onDelete={sheet.mode === "edit" ? () => remove(sheet.task.id) : undefined}
+          onDelete={sheet.mode === "edit" ? () => (sheet.task.owner_id === me?.id ? remove(sheet.task.id) : removeFromBoard(sheet.task)) : undefined}
+          deleteKind={sheet.mode === "edit" && sheet.task.owner_id !== me?.id ? "remove" : "delete"}
           reminders={sheet.mode === "edit" ? reminderPicker(tasks.find((x) => x.id === sheet.task.id) ?? sheet.task) : undefined}
         />
       )}
+      {!loading && (
+        <button type="button" className={`sb-fab ${isPhone ? "sb-fab--phone" : ""}`} onClick={() => setSharedOpen(true)} aria-label={`Shared board${newShared ? `, ${newShared} new` : ""}`} title="Shared board">
+          <IconPeople size={20} />
+          {newShared > 0 && <b>{newShared}</b>}
+        </button>
+      )}
+      <AiProfile open={profileOpen} onClose={() => setProfileOpen(false)} />
+      <SharedBoard open={sharedOpen} meId={me?.id ?? null} tasks={tasks} categories={categories} busy={boardBusy} onClose={() => setSharedOpen(false)} onAdd={addToBoard} />
+      <DueSheet
+        task={dueSheet ? tasks.find((t) => t.id === dueSheet) ?? null : null}
+        onClose={() => setDueSheet(null)}
+        onDone={(t) => {
+          setDueSheet(null);
+          markDone(t);
+        }}
+        onSetDue={(t, due) => {
+          setDueSheet(null);
+          update(t.id, { dueDate: due })
+            .then(() => toast.success(due ? `Deadline moved to ${friendlyDate(due)}` : "Deadline removed"))
+            .catch(() => {});
+        }}
+      />
       {mailView && <EmailViewer source={mailView} onClose={() => setMailView(null)} />}
     </div>
   );

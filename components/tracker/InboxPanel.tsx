@@ -27,6 +27,8 @@ interface Props {
   busyId: string | null;
   onCheck: () => void;
   onAdd: (item: InboxItem) => void;
+  /** Let AI read the email and draft the task (title, steps, date) for review. */
+  onAddAi?: (item: InboxItem) => void;
   onView: (item: InboxItem) => void;
   onDismiss: (item: InboxItem) => void;
   onImportFile: () => void;
@@ -46,7 +48,7 @@ function ago(iso: string | null): string {
 }
 
 /** Forwarded emails waiting to become tasks. Slides in from the right (a bottom sheet on phones). */
-export function InboxPanel({ state, checking, busyId, onCheck, onAdd, onView, onDismiss, onImportFile, onClose }: Props) {
+export function InboxPanel({ state, checking, busyId, onCheck, onAdd, onAddAi, onView, onDismiss, onImportFile, onClose }: Props) {
   const [closing, setClosing] = useState(false);
   const [copied, setCopied] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -147,6 +149,12 @@ export function InboxPanel({ state, checking, busyId, onCheck, onAdd, onView, on
                   <button type="button" className="ib-pill ib-pill--blue" onClick={() => onAdd(it)} disabled={busyId === it.id}>
                     Add as task
                   </button>
+                  {onAddAi && (
+                    <button type="button" className="ib-pill ib-pill--ai" onClick={() => onAddAi(it)} disabled={busyId === it.id} title="AI reads the email and drafts the task for you to check">
+                      <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c.6 4.6 2.9 6.9 7.5 7.5-4.6.6-6.9 2.9-7.5 7.5-.6-4.6-2.9-6.9-7.5-7.5 4.6-.6 6.9-2.9 7.5-7.5Z" fill="currentColor" /></svg>
+                      {busyId === it.id ? "Reading…" : "Add with AI"}
+                    </button>
+                  )}
                   <button type="button" className="ib-pill" onClick={() => onView(it)} disabled={busyId === it.id}>
                     Read
                   </button>

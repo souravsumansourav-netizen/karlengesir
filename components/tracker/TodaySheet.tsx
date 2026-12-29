@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { friendlyDate, daysFromToday } from "@/lib/tracker/dates";
 import { gradientOf, type TodayItem, type TrackerCategory, type TrackerTask } from "@/lib/tracker/types";
-import { IconCalendar, IconCheck, IconClose, IconLock, IconSearch, IconSun } from "./icons";
+import { IconCalendar, IconCheck, IconClose, IconPeople, IconSearch, IconSun } from "./icons";
 
 export interface TodayEntry {
   item: TodayItem;
@@ -24,6 +24,10 @@ interface Props {
   onAdd: (t: TrackerTask) => void;
   onOpenTask: (t: TrackerTask) => void;
   onReorder: (orderedIds: string[]) => void;
+  /** Due / overdue tasks not on the plan (never folded). */
+  due?: React.ReactNode;
+  /** AI suggestions to fill the day. */
+  suggestions?: React.ReactNode;
 }
 
 const LONG_DATE = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long" });
@@ -37,7 +41,7 @@ function dayGap(from: string, to: string): number {
 const carriedLabel = (days: number) => (days === 1 ? "from yesterday" : `${days} days`);
 
 /** The person's plan for the day: a frosted sheet from the right. */
-export function TodaySheet({ open, today, entries, candidates, categories, onClose, onToggleDone, onRemove, onAdd, onOpenTask, onReorder }: Props) {
+export function TodaySheet({ open, today, entries, candidates, categories, onClose, onToggleDone, onRemove, onAdd, onOpenTask, onReorder, due, suggestions }: Props) {
   const [query, setQuery] = useState("");
   const panelRef = useRef<HTMLElement>(null);
 
@@ -99,9 +103,9 @@ export function TodaySheet({ open, today, entries, candidates, categories, onClo
               <i aria-hidden="true" />
               {cat?.name || "No category"}
             </span>
-            {t.space === "private" && (
-              <span className="td-row__chip" title="Private">
-                <IconLock size={11} />
+            {t.space === "shared" && (
+              <span className="td-row__chip" title="Shared to the board">
+                <IconPeople size={11} />
               </span>
             )}
             {t.due_date && t.status !== "done" && (
@@ -158,7 +162,7 @@ export function TodaySheet({ open, today, entries, candidates, categories, onClo
         </header>
 
         <div className="td-body">
-          {total === 0 && (
+          {total === 0 && !due && !suggestions && (
             <div className="td-empty">
               <span className="td-empty__sun" aria-hidden="true">
                 <IconSun size={30} />
@@ -168,12 +172,15 @@ export function TodaySheet({ open, today, entries, candidates, categories, onClo
             </div>
           )}
 
-          {carried.length > 0 && (
-            <Section title="Carried over" count={carried.length} tone="carried" entries={carried} render={(e) => row(e, "carried")} onReorder={(ids) => reorderSection("carried", ids)} />
-          )}
+          {/* Your own plan comes first, then what's due, then what carried over, then suggestions. */}
           {planned.length > 0 && (
             <Section title="Today" count={planned.length} tone="planned" entries={planned} render={(e) => row(e, "planned")} onReorder={(ids) => reorderSection("planned", ids)} />
           )}
+          {due}
+          {carried.length > 0 && (
+            <Section title="Carried over" count={carried.length} tone="carried" entries={carried} render={(e) => row(e, "carried")} onReorder={(ids) => reorderSection("carried", ids)} />
+          )}
+          {suggestions}
           {done.length > 0 && <Section title="Done" count={done.length} tone="done" entries={done} render={(e) => row(e, "done")} />}
 
           <div className="td-add">

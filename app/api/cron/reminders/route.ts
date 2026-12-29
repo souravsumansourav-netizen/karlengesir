@@ -8,8 +8,8 @@ export const dynamic = "force-dynamic";
 /**
  * Daily deadline reminders. Google Cloud Scheduler calls this at 9:30 AM IST with
  *   Authorization: Bearer <CRON_SECRET>
- * Each task's owner gets one summary of their open tasks that are overdue, due today
- * or due tomorrow (shared and private alike). A log row per person per day makes a
+ * Each person gets one summary of the open tasks on their board (their own, plus shared
+ * tasks they added) that are overdue, due today or due tomorrow. A log row per person per day makes a
  * retried run harmless.
  */
 const authorised = (req: NextRequest) => cronAuthorised(req.headers.get("authorization"));
@@ -24,18 +24,29 @@ async function run(req: NextRequest) {
 
   const { data: tasks, error } = await db
     .from("tracker_tasks")
-    .select("owner_id, title, due_date")
+    .select("id, owner_id, space, title, due_date")
     .neq("status", "done")
     .not("due_date", "is", null)
     .lte("due_date", tomorrow)
     .limit(5000);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
+  // Everyone who has the task on their board: its owner, plus anyone who added a shared task.
+  type Row = DueTask & { id: string; owner_id: string; space: string };
+  const rows = (tasks || []) as Row[];
+  const sharedIds = rows.filter((t) => t.space === "shared").map((t) => t.id);
+  const adders = new Map<string, string[]>();
+  for (let i = 0; i < sharedIds.length; i += 300) {
+    const { data: b } = await db.from("tracker_board").select("task_id, user_id").in("task_id", sharedIds.slice(i, i + 300));
+    for (const r of (b || []) as { task_id: string; user_id: string }[]) adders.set(r.task_id, [...(adders.get(r.task_id) || []), r.user_id]);
+  }
   const byOwner = new Map<string, DueTask[]>();
-  for (const t of (tasks || []) as (DueTask & { owner_id: string })[]) {
-    const list = byOwner.get(t.owner_id) ?? [];
-    list.push({ title: t.title, due_date: t.due_date });
-    byOwner.set(t.owner_id, list);
+  for (const t of rows) {
+    for (const person of new Set([t.owner_id, ...(adders.get(t.id) || [])])) {
+      const list = byOwner.get(person) ?? [];
+      list.push({ title: t.title, due_date: t.due_date });
+      byOwner.set(person, list);
+    }
   }
   if (!byOwner.size) return NextResponse.json({ day: today, people: 0, sent: 0 });
 

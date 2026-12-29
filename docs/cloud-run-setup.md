@@ -193,3 +193,16 @@ Notes:
 - In Outlook, plain **Forward** works; **Forward as attachment** keeps the original perfectly (the app uses the attached email).
 - Up to 25 emails are read per check (press Check now again for more); anything larger than 20 MB is skipped.
 - Check your company's policy on forwarding internal mail to an outside account.
+
+## Tracker: shared board and AI ordering
+
+1. Run `supabase/tracker-sharing-ai.sql` in the Supabase SQL Editor **before** deploying (the app reads the new tables and the `due_moves` column).
+2. In Cloud Run → Edit & deploy new revision → Variables & secrets, add:
+   - `GEMINI_API_KEY` — from Google AI Studio (used first).
+   - `GROQ_API_KEY` — from console.groq.com (used when Gemini is near its daily limit or fails).
+   - Optional: `GEMINI_DAILY_LIMIT` (default 200 calls/day), `GROQ_DAILY_LIMIT` (default 800), `GEMINI_MODEL` (default `gemini-2.5-flash`), `GROQ_MODEL` (default `llama-3.3-70b-versatile`).
+3. Without either key the Tracker still works: tasks are ordered by the rule score (deadline, overdue days, deadline moves, age).
+
+Inbox → **Add with AI** sends the forwarded email's subject and up to 6,000 characters of its text (email addresses and phone numbers replaced with placeholders), your category names and today's date. The AI's draft opens in the task form; nothing is saved until you tap Add task. **Get unstuck** sends one task's title, first 600 characters of notes, deadline and finished steps.
+
+What is sent to the AI for ordering: task titles, the first 300 characters of the notes, category name, dates, status, milestone progress and each person's working-style profile. No names or email addresses. On Gemini's free tier, Google may use what is sent to improve its products.

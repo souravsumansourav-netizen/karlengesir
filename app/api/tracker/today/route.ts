@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { driveDb } from "@/lib/drive/server";
-import { getVisibleTask, requireTrackerUser, todayIST } from "@/lib/tracker/server";
+import { cleanDate, getEditableTask, logEvent, requireTrackerUser, todayIST } from "@/lib/tracker/server";
 import type { TodayItem } from "@/lib/tracker/types";
 
 export const dynamic = "force-dynamic";
@@ -50,7 +50,12 @@ export async function GET() {
   }
 }
 
-/** POST /api/tracker/today { taskId } — add a task to the caller's Today list (at the end). */
+/**
+ * POST /api/tracker/today { taskId, day?, focus?, suggested? }
+ *  - Plans a task for a day (default today). Days in the past aren't allowed.
+ *  - Already planned and no day given: it keeps its original day (so carry-over still shows).
+ *  - With a day: it moves to that day. With focus: it goes to the top (the day's main focus).
+ */
 export async function POST(request: NextRequest) {
   const auth = await requireTrackerUser();
   if (auth instanceof NextResponse) return auth;
@@ -58,23 +63,36 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => ({}));
     const taskId = typeof body.taskId === "string" && UUID.test(body.taskId) ? body.taskId : null;
     if (!taskId) return NextResponse.json({ error: "Which task?" }, { status: 400 });
-    if (!(await getVisibleTask(taskId, auth.userId))) return NextResponse.json({ error: "Task not found." }, { status: 404 });
+    const now = todayIST();
+    const day = body.day == null ? null : cleanDate(body.day);
+    if (day === undefined || (day && day < now)) return NextResponse.json({ error: "Pick today or a later day." }, { status: 400 });
+    if (!(await getEditableTask(taskId, auth.userId))) return NextResponse.json({ error: "Task not found." }, { status: 404 });
 
-    const { data: last } = await table()
-      .select("position")
-      .eq("user_id", auth.userId)
-      .order("position", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    const item = { user_id: auth.userId, task_id: taskId, planned_on: todayIST(), position: ((last?.position as number) ?? -1) + 1 };
-    // Already on the list → keep its original day (so carry-over still shows).
-    const { error } = await table().upsert(item, { onConflict: "user_id,task_id", ignoreDuplicates: true });
-    if (error) throw new Error(error.message);
+    const edge = async (ascending: boolean) => {
+      const { data } = await table().select("position").eq("user_id", auth.userId).order("position", { ascending }).limit(1).maybeSingle();
+      return data?.position as number | undefined;
+    };
+    const { data: existing } = await table().select("task_id, planned_on, position").eq("user_id", auth.userId).eq("task_id", taskId).maybeSingle();
+    const position = body.focus ? ((await edge(true)) ?? 1) - 1 : ((await edge(false)) ?? -1) + 1;
+
+    if (existing) {
+      const patch: Record<string, unknown> = {};
+      if (day && day !== existing.planned_on) patch.planned_on = day;
+      if (body.focus || patch.planned_on) patch.position = position;
+      if (Object.keys(patch).length) {
+        const { error } = await table().update(patch).eq("user_id", auth.userId).eq("task_id", taskId);
+        if (error) throw new Error(error.message);
+      }
+    } else {
+      const { error } = await table().insert({ user_id: auth.userId, task_id: taskId, planned_on: day || now, position });
+      if (error && !/duplicate|unique/i.test(error.message)) throw new Error(error.message);
+      await logEvent(auth.userId, taskId, body.suggested ? "accepted" : "planned");
+    }
     const { data } = await table().select("task_id, planned_on, position").eq("user_id", auth.userId).eq("task_id", taskId).single();
     return NextResponse.json({ item: data });
   } catch (err) {
     console.error("POST /api/tracker/today:", err);
-    return NextResponse.json({ error: err instanceof Error ? err.message : "Could not add to Today" }, { status: 500 });
+    return NextResponse.json({ error: err instanceof Error ? err.message : "Could not plan it" }, { status: 500 });
   }
 }
 
@@ -102,5 +120,6 @@ export async function DELETE(request: NextRequest) {
   if (!UUID.test(taskId)) return NextResponse.json({ error: "Which task?" }, { status: 400 });
   const { error } = await table().delete().eq("user_id", auth.userId).eq("task_id", taskId);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  await logEvent(auth.userId, taskId, "unplanned");
   return NextResponse.json({ ok: true });
 }

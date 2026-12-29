@@ -52,15 +52,19 @@ interface Props {
   categories: TrackerCategory[];
   onSave: (draft: TaskDraft) => Promise<void>;
   onDelete?: () => Promise<void>;
+  /** "remove" = not your task: take it off your board instead of deleting it. */
+  deleteKind?: "delete" | "remove";
   onClose: () => void;
   /** Your reminders for this task (edit mode). */
   reminders?: React.ReactNode;
+  /** Filled in by AI from an email: say so, so it gets a proper look before adding. */
+  aiDrafted?: string | null;
 }
 
-export function TaskSheet({ task, initial, email, canChangeSpace, categories, onSave, onDelete, onClose, reminders }: Props) {
+export function TaskSheet({ task, initial, email, canChangeSpace, categories, onSave, onDelete, deleteKind = "delete", onClose, reminders, aiDrafted }: Props) {
   const [d, setD] = useState<TaskDraft>(initial);
   const [statusTouched, setStatusTouched] = useState(false);
-  const spaceCats = categories.filter((c) => c.space === "both" || c.space === d.space);
+  const spaceCats = categories;
   // Moving to the other space drops a category that only exists in the first one.
   useEffect(() => {
     if (d.categoryId && categories.length && !spaceCats.some((c) => c.id === d.categoryId)) setD((p) => ({ ...p, categoryId: null }));
@@ -218,8 +222,13 @@ export function TaskSheet({ task, initial, email, canChangeSpace, categories, on
         />
           <IconPencil className="tk-title-pen" />
         </label>
-        {email && !task && (
+        {email && !task && !aiDrafted && (
           <p className="tk-title-hint">Title taken from the email subject — edit it to anything you like.</p>
+        )}
+        {aiDrafted && !task && (
+          <p className="tk-title-hint tk-ai-hint">
+            ✦ Drafted by {aiDrafted} from the email — check the title, steps and date, then tap Add task.
+          </p>
         )}
 
         {/* 0 · Category */}
@@ -490,23 +499,19 @@ export function TaskSheet({ task, initial, email, canChangeSpace, categories, on
         </div>
 
         <div className="tk-sheet__meta">
-          <div className="tk-seg tk-seg--sm" role="radiogroup" aria-label="Space">
-            {(["shared", "private"] as const).map((s) => (
-              <button
-                key={s}
-                type="button"
-                role="radio"
-                aria-checked={d.space === s}
-                disabled={!canChangeSpace && d.space !== s}
-                className={d.space === s ? "is-active" : ""}
-                onClick={() => set("space", s)}
-                title={!canChangeSpace ? "Only the person who created this task can move it" : undefined}
-              >
-                {s === "shared" ? <IconPeople /> : <IconLock />}
-                {s === "shared" ? "Shared" : "Private"}
-              </button>
-            ))}
-          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={d.space === "shared"}
+            disabled={!canChangeSpace}
+            className={`tk-share ${d.space === "shared" ? "is-on" : ""}`}
+            onClick={() => set("space", d.space === "shared" ? "private" : "shared")}
+            title={!canChangeSpace ? "Only the person who created this task can share or unshare it" : "Anyone in the Tracker can see it on the shared board and add it to theirs"}
+          >
+            {d.space === "shared" ? <IconPeople /> : <IconLock />}
+            {d.space === "shared" ? "Shared to board" : "Share to board"}
+            <i aria-hidden="true" />
+          </button>
           {task && (
             <div className="tk-seg tk-seg--sm" role="radiogroup" aria-label="Status">
               {STATUSES.map((s) => (
@@ -539,7 +544,7 @@ export function TaskSheet({ task, initial, email, canChangeSpace, categories, on
           {onDelete &&
             (confirmDelete ? (
               <div className="tk-confirm">
-                <span>Delete this task?</span>
+                <span>{deleteKind === "remove" ? "Remove from your board?" : "Delete this task for everyone?"}</span>
                 <button type="button" className="tk-btn tk-btn--plain" onClick={() => setConfirmDelete(false)}>
                   Keep
                 </button>
@@ -557,11 +562,11 @@ export function TaskSheet({ task, initial, email, canChangeSpace, categories, on
                   }}
                   disabled={saving}
                 >
-                  Delete
+                  {deleteKind === "remove" ? "Remove" : "Delete"}
                 </button>
               </div>
             ) : (
-              <button type="button" className="tk-iconbtn tk-iconbtn--danger" onClick={() => setConfirmDelete(true)} aria-label="Delete task">
+              <button type="button" className="tk-iconbtn tk-iconbtn--danger" onClick={() => setConfirmDelete(true)} aria-label={deleteKind === "remove" ? "Remove from my board" : "Delete task"} title={deleteKind === "remove" ? "Remove from my board" : "Delete task"}>
                 <IconTrash />
               </button>
             ))}
