@@ -128,13 +128,15 @@ async function discoverModel(p: Provider): Promise<string | null> {
         .filter((m) => /:free$/.test(m.id) && Number(m.pricing?.prompt || 1) === 0 && Number(m.pricing?.completion || 1) === 0)
         .filter((m) => !m.architecture?.output_modalities || m.architecture.output_modalities.includes("text"))
         .filter((m) => !/(vision|vl-|coder|embed|guard)/i.test(m.id));
-      const pref = [/deepseek.*(v3|chat)/i, /gpt-oss-120b/i, /llama.*70b/i, /qwen.*(235|72)/i, /gemini/i];
-      for (const r of pref) {
-        const hit = free.find((m) => r.test(m.id));
-        if (hit) return hit.id;
-      }
-      free.sort((a, b) => (b.context_length || 0) - (a.context_length || 0));
-      return free[0]?.id || null;
+      const pref = [/deepseek.*(v3|chat)/i, /gpt-oss-120b/i, /llama.*70b/i, /qwen.*(235|72)/i, /gemini/i, /mistral/i];
+      const rank = (id: string) => {
+        const k = pref.findIndex((r) => r.test(id));
+        return k < 0 ? pref.length : k;
+      };
+      free.sort((a, b) => rank(a.id) - rank(b.id) || (b.context_length || 0) - (a.context_length || 0));
+      openRouterFree = free.map((m) => m.id);
+      openRouterListedAt = Date.now();
+      return openRouterFree[0] || null;
     }
     const res = await fetch("https://api.groq.com/openai/v1/models", { headers: { authorization: `Bearer ${keyOf("groq")}` }, signal: AbortSignal.timeout(10_000) });
     const json = await res.json().catch(() => ({}));
@@ -146,11 +148,17 @@ async function discoverModel(p: Provider): Promise<string | null> {
   }
 }
 
+/** Free OpenRouter models this key can use, best first (refreshed every few hours). */
+let openRouterFree: string[] = [];
+let openRouterListedAt = 0;
+
 /** Tokens the last successful reply used (input + output), as the provider reported it. */
 let lastTokens = 0;
 
-async function callGemini(system: string, user: string): Promise<string> {
-  const model = modelOf("gemini");
+/** Gemini models that hit their own daily cap today (in memory), so we stop asking them until tomorrow. */
+const geminiOut = new Map<string, string>();
+
+async function geminiOnce(model: string, system: string, user: string, signal: AbortSignal): Promise<{ text: string; tokens: number }> {
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-goog-api-key": keyOf("gemini")! },
@@ -168,17 +176,45 @@ async function callGemini(system: string, user: string): Promise<string> {
             : {}),
       },
     }),
-    signal: AbortSignal.timeout(25_000),
+    signal,
   });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
     const msg: string = json?.error?.message || `Gemini error ${res.status}`;
-    throw new AiError(msg, res.status, res.status === 429 && /per ?day|daily|PerDay/i.test(JSON.stringify(json)));
+    const daily = res.status === 429 && /per ?day|daily|PerDay/i.test(JSON.stringify(json));
+    if (daily) geminiOut.set(model, todayIST());
+    throw new AiError(`${model}: ${msg}`, res.status, daily);
   }
   const text = json?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || "").join("") || "";
-  lastTokens = Number(json?.usageMetadata?.totalTokenCount) || 0;
-  if (!text) throw new AiError("Gemini returned nothing", 502, false);
-  return text;
+  if (!text) throw new AiError(`${model} returned nothing`, 502, false);
+  return { text, tokens: Number(json?.usageMetadata?.totalTokenCount) || 0 };
+}
+
+/**
+ * Gemini: ask the main model (Hydrogen) and the fast one (3.5 Flash-Lite) at the same time and use
+ * whichever answers first; the other request is cancelled. GEMINI_FAST_MODEL=off asks only the main one.
+ */
+async function callGemini(system: string, user: string): Promise<string> {
+  const fast = getEnvVar("GEMINI_FAST_MODEL") ?? "gemini-3.5-flash-lite";
+  const today = todayIST();
+  const models = [...new Set([modelOf("gemini"), ...(fast && fast !== "off" ? [fast] : [])])].filter((m) => geminiOut.get(m) !== today);
+  if (!models.length) throw new AiError("Gemini's daily limit is reached", 429, true);
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(new Error("The operation was aborted due to timeout")), 55_000);
+  try {
+    const won = await Promise.any(models.map((m) => geminiOnce(m, system, user, stop.signal)));
+    lastTokens = won.tokens;
+    return won.text;
+  } catch (e) {
+    const errs = (e instanceof AggregateError ? e.errors : [e]) as AiError[];
+    // Report a real error over a cancellation; "daily" only if every model is out for the day.
+    const main = errs.find((x) => x?.status) || errs[0];
+    const allDaily = errs.every((x) => x?.daily);
+    throw new AiError(errs.map((x) => x?.message || String(x)).join(" | "), main?.status ?? 0, allDaily);
+  } finally {
+    clearTimeout(timer);
+    stop.abort();
+  }
 }
 
 async function callGroq(system: string, user: string): Promise<string> {
@@ -209,16 +245,16 @@ async function callGroq(system: string, user: string): Promise<string> {
 }
 
 async function callOpenRouter(system: string, user: string): Promise<string> {
-  if (!modelOf("openrouter")) {
-    const found = await discoverModel("openrouter");
-    if (!found) throw new AiError("No free OpenRouter model available", 503, false);
-    pickedModel.openrouter = found;
-  }
+  // Free models are often busy at their provider (429), so send backups: OpenRouter moves to the next one.
+  if (!openRouterFree.length || Date.now() - openRouterListedAt > 6 * 3_600_000) await discoverModel("openrouter");
+  const first = modelOf("openrouter") || openRouterFree[0];
+  if (!first) throw new AiError("No free OpenRouter model available", 503, false);
+  const models = [first, ...openRouterFree.filter((m) => m !== first)].slice(0, 3);
   const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${keyOf("openrouter")}`, "x-title": "FileShare" },
     body: JSON.stringify({
-      model: modelOf("openrouter"),
+      models,
       messages: [
         { role: "system", content: system },
         { role: "user", content: user },

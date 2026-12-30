@@ -202,7 +202,7 @@ Notes:
    - `OPENROUTER_API_KEY` — from openrouter.ai → Keys (used second; free models only).
    - `GROQ_API_KEY` — from console.groq.com (used last).
    Each is used when the one before is near its daily limit or fails; any of them can be left out.
-   - Optional: `GEMINI_DAILY_LIMIT` (default 200 calls/day), `OPENROUTER_DAILY_LIMIT` (default 45; free accounts get about 50 a day), `OPENROUTER_MODEL` (default: the best free model it finds), `GROQ_DAILY_LIMIT` (default 95; Groq's free plan allows about 100 a day), `GEMINI_MODEL` (default `gemini-4-hydrogen`), `GROQ_MODEL` (default `openai/gpt-oss-120b`). If a model is retired, the app picks an available one by itself.
+   - Optional: `GEMINI_DAILY_LIMIT` (default 200 calls/day), `OPENROUTER_DAILY_LIMIT` (default 45; free accounts get about 50 a day), `OPENROUTER_MODEL` (default: the best free model it finds), `GROQ_DAILY_LIMIT` (default 95; Groq's free plan allows about 100 a day), `GEMINI_MODEL` (default `gemini-4-hydrogen`), `GEMINI_FAST_MODEL` (default `gemini-3.5-flash-lite`; asked at the same time as the main model and the first answer wins; `off` to ask only the main one), `GROQ_MODEL` (default `openai/gpt-oss-120b`). If a model is retired, the app picks an available one by itself.
 3. Without either key the Tracker still works: tasks are ordered by the rule score (deadline, overdue days, deadline moves, age).
 
 Inbox → **Add with AI** sends the forwarded email's subject and up to 6,000 characters of its text (email addresses and phone numbers replaced with placeholders), your category names and today's date. The AI's draft opens in the task form; nothing is saved until you tap Add task. **Get unstuck** sends one task's title, first 600 characters of notes, deadline and finished steps.
