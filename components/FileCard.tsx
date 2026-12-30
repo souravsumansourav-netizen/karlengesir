@@ -8,6 +8,7 @@ import { OpenInSheetsButton } from "./OpenInSheetsButton";
 import type { FileRow, SubjectRow } from "@/lib/database.types";
 import { createClient } from "@/lib/supabase/client";
 import toast from "react-hot-toast";
+import { askKind, MAX_READ_BYTES } from "@/lib/ai/extract";
 
 /** Glow colours per file type — same idea as the Notes cards. */
 const GLOWS: Record<string, [string, string]> = {
@@ -53,9 +54,11 @@ interface FileCardProps {
   isAdmin: boolean;
   onDeleted: (id: string) => void;
   view: "grid" | "list";
+  /** Open Ask AI about this file (shown for sheets, PDF, Word and text files). */
+  onAsk?: (file: FileRow) => void;
 }
 
-export function FileCard({ file, isAdmin, onDeleted, view }: FileCardProps) {
+export function FileCard({ file, isAdmin, onDeleted, view, onAsk }: FileCardProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -63,6 +66,7 @@ export function FileCard({ file, isAdmin, onDeleted, view }: FileCardProps) {
 
   const category = getFileCategory(file.mime_type);
   const canPreview = ["image", "pdf", "audio", "video"].includes(category);
+  const canAsk = !!onAsk && !!askKind(file.file_name, file.mime_type || "") && file.size_bytes <= MAX_READ_BYTES;
   const downloadUrl = `/api/download/${file.id}`;
   const previewThumbnailUrl = `/api/preview/${file.id}`;
 
@@ -141,6 +145,11 @@ export function FileCard({ file, isAdmin, onDeleted, view }: FileCardProps) {
               ↓ Download
             </a>
             <OpenInSheetsButton url={downloadUrl} name={file.file_name} mime={file.mime_type} size={file.size_bytes} />
+            {canAsk && (
+              <button type="button" className="btn btn--ghost btn--sm" onClick={() => onAsk!(file)} title="Ask AI about this file">
+                ✦ Ask
+              </button>
+            )}
             {isAdmin && !confirmDelete && (
               <button
                 type="button"
@@ -257,6 +266,12 @@ export function FileCard({ file, isAdmin, onDeleted, view }: FileCardProps) {
                 size={file.size_bytes}
                 className="fc__pill"
               />
+              {canAsk && (
+                <button type="button" className="fc__pill fc__pill--ai" onClick={() => onAsk!(file)} title="Ask AI about this file">
+                  <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c.6 4.6 2.9 6.9 7.5 7.5-4.6.6-6.9 2.9-7.5 7.5-.6-4.6-2.9-6.9-7.5-7.5 4.6-.6 6.9-2.9 7.5-7.5Z" fill="currentColor" /></svg>
+                  Ask
+                </button>
+              )}
               <span className="fc__grow" />
               {canPreview && (
                 <button type="button" className="fc__round" onClick={openPreview} title="Preview" aria-label="Preview">

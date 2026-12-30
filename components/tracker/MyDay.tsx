@@ -86,7 +86,7 @@ export function SuggestList({
   onRefresh: () => void;
 }) {
   if (!items.length && !busy) return null;
-  const by = provider === "gemini" ? "Gemini" : provider === "groq" ? "Groq" : null;
+  const by = provider === "gemini" ? "Gemini" : provider === "groq" ? "Groq" : provider === "openrouter" ? "OpenRouter" : null;
   return (
     <section className="md-section md-section--suggest" aria-label="Suggested for today">
       <h3 className="md-title">

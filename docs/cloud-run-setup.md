@@ -198,11 +198,20 @@ Notes:
 
 1. Run `supabase/tracker-sharing-ai.sql` in the Supabase SQL Editor **before** deploying (the app reads the new tables and the `due_moves` column).
 2. In Cloud Run → Edit & deploy new revision → Variables & secrets, add:
-   - `GEMINI_API_KEY` — from Google AI Studio (used first).
-   - `GROQ_API_KEY` — from console.groq.com (used when Gemini is near its daily limit or fails).
-   - Optional: `GEMINI_DAILY_LIMIT` (default 200 calls/day), `GROQ_DAILY_LIMIT` (default 95; Groq's free plan allows about 100 a day), `GEMINI_MODEL` (default `gemini-3.5-flash-lite`), `GROQ_MODEL` (default `openai/gpt-oss-120b`). If a model is retired, the app picks an available one by itself.
+   - `GEMINI_API_KEY` — from Google AI Studio (used first; model `gemini-4-hydrogen`).
+   - `OPENROUTER_API_KEY` — from openrouter.ai → Keys (used second; free models only).
+   - `GROQ_API_KEY` — from console.groq.com (used last).
+   Each is used when the one before is near its daily limit or fails; any of them can be left out.
+   - Optional: `GEMINI_DAILY_LIMIT` (default 200 calls/day), `OPENROUTER_DAILY_LIMIT` (default 45; free accounts get about 50 a day), `OPENROUTER_MODEL` (default: the best free model it finds), `GROQ_DAILY_LIMIT` (default 95; Groq's free plan allows about 100 a day), `GEMINI_MODEL` (default `gemini-4-hydrogen`), `GROQ_MODEL` (default `openai/gpt-oss-120b`). If a model is retired, the app picks an available one by itself.
 3. Without either key the Tracker still works: tasks are ordered by the rule score (deadline, overdue days, deadline moves, age).
 
 Inbox → **Add with AI** sends the forwarded email's subject and up to 6,000 characters of its text (email addresses and phone numbers replaced with placeholders), your category names and today's date. The AI's draft opens in the task form; nothing is saved until you tap Add task. **Get unstuck** sends one task's title, first 600 characters of notes, deadline and finished steps.
 
 What is sent to the AI for ordering: task titles, the first 300 characters of the notes, category name, dates, status, milestone progress and each person's working-style profile. No names or email addresses. On Gemini's free tier, Google may use what is sent to improve its products.
+
+## Ask AI (Files and the Tracker inbox)
+
+1. Run `supabase/ai-chat.sql` in the Supabase SQL Editor (keeps each person's last 5 chats). Without it, Ask AI still works; chats just aren't saved.
+2. Uses the same keys as above, in the same order.
+
+How it stays inside the free limits: files are read in the browser. For spreadsheets the AI only gets the column names, types, basic stats and about 12 sample rows; it replies with a calculation that the browser runs on every row, so totals are exact and a 100,000-row sheet costs about the same as a 100-row one. PDFs, Word and text files send at most about 26,000 characters, picking the parts that match the question. Email addresses (and +country-code phone numbers) are hidden before sending. Only questions and answers are saved, never file contents.

@@ -8,6 +8,7 @@ import { FileCard } from "@/components/FileCard";
 import { FileHero } from "@/components/FileHero";
 import { UploadModal } from "@/components/UploadModal";
 import { LoadingSkeleton, EmptyState } from "@/components/LoadingSkeleton";
+import { AskPanel, type AskSource } from "@/components/ai/AskPanel";
 export default function HomePage() {
   const [showUpload, setShowUpload] = useState(false);
   const [heroFiles, setHeroFiles] = useState<File[]>([]);
@@ -17,6 +18,14 @@ export default function HomePage() {
     setShowUpload(true);
   };
   const [view, setView] = useState<"grid" | "list">("grid");
+  const [askOpen, setAskOpen] = useState(false);
+  const [askAttach, setAskAttach] = useState<AskSource | null>(null);
+  const openAsk = (attach: AskSource | null = null) => {
+    setAskAttach(attach);
+    setAskOpen(true);
+  };
+  const askFile = (f: { id: string; file_name: string; mime_type: string | null; size_bytes: number }) =>
+    openAsk({ kind: "file", id: f.id, name: f.file_name, mime: f.mime_type, size: f.size_bytes });
   const { isAdmin } = useAdmin();
 
   const {
@@ -40,7 +49,7 @@ export default function HomePage() {
   return (
     <>
       {/* Hero — one line, a clear Upload button, floating file cards; drop files anywhere on it */}
-      <FileHero onUpload={openUpload} />
+      <FileHero onUpload={openUpload} onAsk={() => openAsk(null)} />
 
       {/* File Browser */}
       <section id="files">
@@ -69,6 +78,7 @@ export default function HomePage() {
                 isAdmin={isAdmin}
                 onDeleted={() => refetch()}
                 view="grid"
+                onAsk={askFile}
               />
             ))}
           </div>
@@ -81,11 +91,14 @@ export default function HomePage() {
                 isAdmin={isAdmin}
                 onDeleted={() => refetch()}
                 view="list"
+                onAsk={askFile}
               />
             ))}
           </div>
         )}
       </section>
+
+      <AskPanel open={askOpen} attach={askAttach} onClose={() => setAskOpen(false)} />
 
       {/* Upload Modal */}
       {showUpload && (

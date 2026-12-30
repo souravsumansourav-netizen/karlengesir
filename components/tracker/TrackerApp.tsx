@@ -31,6 +31,7 @@ import { STACK_MAX, TaskRail, TaskStack } from "./TaskStack";
 import { CategoryCover } from "./Cover";
 import { formatShort, ReminderPicker } from "./Reminders";
 import { InboxPanel, type InboxItem, type InboxState } from "./InboxPanel";
+import { AskPanel, type AskSource } from "@/components/ai/AskPanel";
 import { TaskView } from "./TaskView";
 import { TodaySheet, type TodayEntry } from "./TodaySheet";
 import { SharedBoard } from "./SharedBoard";
@@ -1069,7 +1070,7 @@ export function TrackerApp() {
             }),
             email: { file: named, from: mail.from, date: mail.date },
             inboxId,
-            aiDrafted: ai.provider === "groq" ? "AI (Groq)" : "AI (Gemini)",
+            aiDrafted: `AI (${ai.provider === "groq" ? "Groq" : ai.provider === "openrouter" ? "OpenRouter" : "Gemini"})`,
           });
           return;
         } catch (err) {
@@ -1131,6 +1132,20 @@ export function TrackerApp() {
     setInboxBusy(it.id);
     try {
       setMailView({ kind: "file", file: await inboxFile(it), inboxId: it.id });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't open that email.");
+    } finally {
+      setInboxBusy(null);
+    }
+  };
+  const [askAttach, setAskAttach] = useState<AskSource | null>(null);
+  const askFromInbox = async (it: InboxItem) => {
+    setInboxBusy(it.id);
+    try {
+      const mail = await parseEml(await inboxFile(it));
+      const head = [`From: ${mail.from}`, mail.date ? `Date: ${new Date(mail.date).toLocaleString("en-IN")}` : "", `Subject: ${mail.subject}`].filter(Boolean).join("\n");
+      setInboxOpen(false);
+      setAskAttach({ kind: "email", name: mail.subject || it.subject || "Email", text: `${head}\n\n${mail.text}` });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't open that email.");
     } finally {
@@ -2002,6 +2017,7 @@ export function TrackerApp() {
           onCheck={() => checkMail()}
           onAdd={addFromInbox}
           onAddAi={(it) => addFromInbox(it, true)}
+          onAsk={askFromInbox}
           onView={readFromInbox}
           onDismiss={dismissFromInbox}
           onImportFile={() => {
@@ -2078,6 +2094,7 @@ export function TrackerApp() {
         }}
       />
       {mailView && <EmailViewer source={mailView} onClose={() => setMailView(null)} />}
+      <AskPanel open={!!askAttach} attach={askAttach} onClose={() => setAskAttach(null)} onTasksAdded={() => load()} />
     </div>
   );
 }

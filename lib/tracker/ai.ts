@@ -6,7 +6,8 @@ import type { TrackerTask } from "./types";
 
 /**
  * AI ordering for the Tracker.
- *  - Gemini first; Groq when Gemini is near or past its free daily limit (or fails).
+ *  - Gemini first, then OpenRouter (free models), then Groq — each used when the one before is
+ *    near or past its free daily limit, or fails.
  *  - If neither answers, the rule score orders everything — nothing breaks.
  *  - Each person's order is cached per day, so the AI is asked about once a day
  *    (plus when they press Re-sort).
@@ -14,13 +15,17 @@ import type { TrackerTask } from "./types";
  *    profile of how the person works. No names or email addresses are sent.
  */
 
-type Provider = "gemini" | "groq";
+export type Provider = "gemini" | "openrouter" | "groq";
+const ORDER: Provider[] = ["gemini", "openrouter", "groq"];
 const LIMITS: Record<Provider, number> = {
   gemini: Number(getEnvVar("GEMINI_DAILY_LIMIT")) || 200,
+  openrouter: Number(getEnvVar("OPENROUTER_DAILY_LIMIT")) || 45,
   groq: Number(getEnvVar("GROQ_DAILY_LIMIT")) || 95,
 };
-const keyOf = (p: Provider) => (p === "gemini" ? getEnvVar("GEMINI_API_KEY") : getEnvVar("GROQ_API_KEY"));
-export const aiConfigured = () => !!(keyOf("gemini") || keyOf("groq"));
+const KEY_NAME: Record<Provider, string> = { gemini: "GEMINI_API_KEY", openrouter: "OPENROUTER_API_KEY", groq: "GROQ_API_KEY" };
+const keyOf = (p: Provider) => getEnvVar(KEY_NAME[p]);
+export const aiConfigured = () => ORDER.some((p) => !!keyOf(p));
+export const PROVIDER_LABEL: Record<Provider, string> = { gemini: "Gemini", openrouter: "OpenRouter", groq: "Groq" };
 
 const MAX_TASKS_SENT = 60;
 const PROFILE_MAX_AGE = 20 * 3_600_000;
@@ -31,6 +36,48 @@ async function usable(p: Provider, day: string): Promise<boolean> {
   if (!keyOf(p)) return false;
   const { data } = await driveDb().from("tracker_ai_usage").select("calls, exhausted").eq("day", day).eq("provider", p).maybeSingle();
   return !data || (!data.exhausted && (data.calls as number) < LIMITS[p]);
+}
+
+/** Tokens used today per provider, kept in the same usage table under "tokens:<provider>". */
+async function countTokens(p: Provider, day: string, tokens: number) {
+  if (!tokens) return;
+  const db = driveDb();
+  const key = `tokens:${p}`;
+  const { data } = await db.from("tracker_ai_usage").select("calls").eq("day", day).eq("provider", key).maybeSingle();
+  await db.from("tracker_ai_usage").upsert({ day, provider: key, calls: ((data?.calls as number) || 0) + tokens }, { onConflict: "day,provider" });
+}
+
+export interface ProviderUsage {
+  id: Provider;
+  label: string;
+  configured: boolean;
+  limit: number;
+  used: number;
+  left: number;
+  exhausted: boolean;
+  tokens: number;
+}
+
+/** Today's AI allowance across all providers (shared by everyone; resets at midnight IST). */
+export async function aiUsage(): Promise<{ day: string; left: number; limit: number; tokens: number; providers: ProviderUsage[] }> {
+  const day = todayIST();
+  const { data } = await driveDb().from("tracker_ai_usage").select("provider, calls, exhausted").eq("day", day);
+  const rows = (data || []) as { provider: string; calls: number; exhausted: boolean }[];
+  const providers = ORDER.map((p) => {
+    const row = rows.find((r) => r.provider === p);
+    const used = row?.calls || 0;
+    const exhausted = !!row?.exhausted;
+    const configured = !!keyOf(p);
+    const left = configured && !exhausted ? Math.max(0, LIMITS[p] - used) : 0;
+    return { id: p, label: PROVIDER_LABEL[p], configured, limit: configured ? LIMITS[p] : 0, used, left, exhausted, tokens: rows.find((r) => r.provider === `tokens:${p}`)?.calls || 0 };
+  });
+  return {
+    day,
+    left: providers.reduce((a, x) => a + x.left, 0),
+    limit: providers.reduce((a, x) => a + x.limit, 0),
+    tokens: providers.reduce((a, x) => a + x.tokens, 0),
+    providers,
+  };
 }
 
 async function count(p: Provider, day: string, exhausted = false) {
@@ -53,9 +100,10 @@ class AiError extends Error {
 
 /* ── Models: providers retire models often, so when ours is gone we find one that's available ── */
 
-const DEFAULT_MODEL: Record<Provider, string> = { gemini: "gemini-3.5-flash-lite", groq: "openai/gpt-oss-120b" };
+const DEFAULT_MODEL: Record<Provider, string> = { gemini: "gemini-4-hydrogen", openrouter: "", groq: "openai/gpt-oss-120b" };
+const MODEL_ENV: Record<Provider, string> = { gemini: "GEMINI_MODEL", openrouter: "OPENROUTER_MODEL", groq: "GROQ_MODEL" };
 const pickedModel: Partial<Record<Provider, string>> = {};
-const modelOf = (p: Provider) => pickedModel[p] || getEnvVar(p === "gemini" ? "GEMINI_MODEL" : "GROQ_MODEL") || DEFAULT_MODEL[p];
+const modelOf = (p: Provider) => pickedModel[p] || getEnvVar(MODEL_ENV[p]) || DEFAULT_MODEL[p];
 
 /** Ask the provider which models this key can use and choose the best fit. */
 async function discoverModel(p: Provider): Promise<string | null> {
@@ -69,7 +117,24 @@ async function discoverModel(p: Provider): Promise<string | null> {
         .filter((n: string) => /^gemini-/.test(n) && !/(preview|exp|image|tts|audio|live|embedding|thinking)/i.test(n));
       const ver = (n: string) => parseFloat(n.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] || "0");
       names.sort((a, b) => ver(b) - ver(a));
-      return names.find((n) => /flash-lite/.test(n)) || names.find((n) => /flash/.test(n)) || names[0] || null;
+      return names.find((n) => /hydrogen/.test(n)) || names.find((n) => /flash-lite/.test(n)) || names.find((n) => /flash/.test(n)) || names[0] || null;
+    }
+    if (p === "openrouter") {
+      // Free models only (price 0), biggest context first; never a paid one.
+      const res = await fetch("https://openrouter.ai/api/v1/models", { headers: { authorization: `Bearer ${keyOf("openrouter")}` }, signal: AbortSignal.timeout(10_000) });
+      const json = await res.json().catch(() => ({}));
+      type M = { id: string; context_length?: number; pricing?: { prompt?: string; completion?: string }; architecture?: { output_modalities?: string[] } };
+      const free = ((json?.data || []) as M[])
+        .filter((m) => /:free$/.test(m.id) && Number(m.pricing?.prompt || 1) === 0 && Number(m.pricing?.completion || 1) === 0)
+        .filter((m) => !m.architecture?.output_modalities || m.architecture.output_modalities.includes("text"))
+        .filter((m) => !/(vision|vl-|coder|embed|guard)/i.test(m.id));
+      const pref = [/deepseek.*(v3|chat)/i, /gpt-oss-120b/i, /llama.*70b/i, /qwen.*(235|72)/i, /gemini/i];
+      for (const r of pref) {
+        const hit = free.find((m) => r.test(m.id));
+        if (hit) return hit.id;
+      }
+      free.sort((a, b) => (b.context_length || 0) - (a.context_length || 0));
+      return free[0]?.id || null;
     }
     const res = await fetch("https://api.groq.com/openai/v1/models", { headers: { authorization: `Bearer ${keyOf("groq")}` }, signal: AbortSignal.timeout(10_000) });
     const json = await res.json().catch(() => ({}));
@@ -80,6 +145,9 @@ async function discoverModel(p: Provider): Promise<string | null> {
     return null;
   }
 }
+
+/** Tokens the last successful reply used (input + output), as the provider reported it. */
+let lastTokens = 0;
 
 async function callGemini(system: string, user: string): Promise<string> {
   const model = modelOf("gemini");
@@ -92,7 +160,12 @@ async function callGemini(system: string, user: string): Promise<string> {
       generationConfig: {
         responseMimeType: "application/json",
         temperature: 0.2,
-        ...(/^gemini-2\.5-flash/i.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+        // Keep thinking short: these are quick, structured answers.
+        ...(/^gemini-2\.5-flash/i.test(model)
+          ? { thinkingConfig: { thinkingBudget: 0 } }
+          : /^gemini-([3-9]|\d{2})/i.test(model)
+            ? { thinkingConfig: { thinkingLevel: "low" } }
+            : {}),
       },
     }),
     signal: AbortSignal.timeout(25_000),
@@ -103,6 +176,7 @@ async function callGemini(system: string, user: string): Promise<string> {
     throw new AiError(msg, res.status, res.status === 429 && /per ?day|daily|PerDay/i.test(JSON.stringify(json)));
   }
   const text = json?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || "").join("") || "";
+  lastTokens = Number(json?.usageMetadata?.totalTokenCount) || 0;
   if (!text) throw new AiError("Gemini returned nothing", 502, false);
   return text;
 }
@@ -129,17 +203,63 @@ async function callGroq(system: string, user: string): Promise<string> {
     throw new AiError(msg, res.status, res.status === 429 && /per ?day|daily|TPD|RPD/i.test(msg));
   }
   const text = json?.choices?.[0]?.message?.content || "";
+  lastTokens = Number(json?.usage?.total_tokens) || 0;
   if (!text) throw new AiError("Groq returned nothing", 502, false);
   return text;
 }
 
-/** Ask the AI for JSON. Gemini first, then Groq. Returns null if neither could answer. */
-async function askJson(system: string, user: string): Promise<{ data: unknown; provider: Provider } | null> {
+async function callOpenRouter(system: string, user: string): Promise<string> {
+  if (!modelOf("openrouter")) {
+    const found = await discoverModel("openrouter");
+    if (!found) throw new AiError("No free OpenRouter model available", 503, false);
+    pickedModel.openrouter = found;
+  }
+  const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${keyOf("openrouter")}`, "x-title": "FileShare" },
+    body: JSON.stringify({
+      model: modelOf("openrouter"),
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ],
+      temperature: 0.2,
+    }),
+    signal: AbortSignal.timeout(40_000),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || json?.error) {
+    const status = res.ok ? Number(json?.error?.code) || 502 : res.status;
+    const msg: string = json?.error?.message || `OpenRouter error ${status}`;
+    // Free models: the daily cap shows as 429 "free-models-per-day".
+    throw new AiError(msg, status, status === 429 && /per-?day|daily/i.test(msg));
+  }
+  const text = json?.choices?.[0]?.message?.content || "";
+  lastTokens = Number(json?.usage?.total_tokens) || 0;
+  if (!text) throw new AiError("OpenRouter returned nothing", 502, false);
+  return text;
+}
+
+/** The first {...} object in a reply, even if the model wrapped it in prose or code fences. */
+function parseJson(text: string): unknown {
+  const clean = text.trim().replace(/^```(?:json)?\s*|\s*```$/g, "");
+  try {
+    return JSON.parse(clean);
+  } catch {
+    const a = clean.indexOf("{");
+    const b = clean.lastIndexOf("}");
+    if (a >= 0 && b > a) return JSON.parse(clean.slice(a, b + 1));
+    throw new AiError("The AI's reply wasn't valid JSON", 502, false);
+  }
+}
+
+/** Ask the AI for JSON: Gemini, then OpenRouter, then Groq. Returns null if none could answer. */
+export async function askJson(system: string, user: string): Promise<{ data: unknown; provider: Provider } | null> {
   const day = todayIST();
-  for (const p of ["gemini", "groq"] as Provider[]) {
+  for (const p of ORDER) {
     if (!(await usable(p, day))) continue;
     try {
-      const call = () => (p === "gemini" ? callGemini(system, user) : callGroq(system, user));
+      const call = () => (p === "gemini" ? callGemini(system, user) : p === "openrouter" ? callOpenRouter(system, user) : callGroq(system, user));
       let text: string;
       try {
         text = await call();
@@ -154,8 +274,8 @@ async function askJson(system: string, user: string): Promise<{ data: unknown; p
         text = await call();
       }
       await count(p, day);
-      const clean = text.trim().replace(/^```(?:json)?\s*|\s*```$/g, "");
-      return { data: JSON.parse(clean), provider: p };
+      await countTokens(p, day, lastTokens).catch(() => {});
+      return { data: parseJson(text), provider: p };
     } catch (e) {
       const err = e as AiError;
       console.warn(`[ai] ${p} failed:`, err.status ?? "", err.message);
