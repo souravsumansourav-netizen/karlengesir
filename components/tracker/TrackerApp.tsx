@@ -32,6 +32,7 @@ import { CategoryCover } from "./Cover";
 import { formatShort, ReminderPicker } from "./Reminders";
 import { InboxPanel, type InboxItem, type InboxState } from "./InboxPanel";
 import { AskPanel, type AskSource } from "@/components/ai/AskPanel";
+import { PersonalNotes } from "./PersonalNotes";
 import { TaskView } from "./TaskView";
 import { TodaySheet, type TodayEntry } from "./TodaySheet";
 import { SharedBoard } from "./SharedBoard";
@@ -39,7 +40,7 @@ import { MyDayView, type DayActions } from "./MyDayView";
 import { AiProfile } from "./AiProfile";
 import { DueList, DueSheet, SuggestList, type Suggestion } from "./MyDay";
 import { ruleScore, SMART_GROUPS, type AiPlan } from "@/lib/tracker/score";
-import {
+import { IconLock,
   IconApps,
   IconCalendar,
   IconBell,
@@ -188,6 +189,8 @@ export function TrackerApp() {
   /** Phones get a calm Today home; "All" shows the full list. */
   const [isPhone, setIsPhone] = useState(false);
   const [phoneView, setPhoneView] = useState<"today" | "all">("today");
+  /** Personal: private notes-style tasks, a separate space from every other list. */
+  const [personal, setPersonal] = useState(false);
   const [selDay, setSelDay] = useState("");
   /** Your reminders at a chosen time (only you are notified). */
   const [reminders, setReminders] = useState<TaskReminder[]>([]);
@@ -1313,6 +1316,7 @@ export function TrackerApp() {
 
   /** Sidebar / summary focus: one filter at a time, across all categories. */
   const focusOn = (key: "immediate" | "overdue" | "week" | "all" | "done", keepCategory = false) => {
+    setPersonal(false);
     if (!keepCategory) setCatFilter(null);
     setShowOlder(false);
     setNavOpen(false);
@@ -1328,6 +1332,7 @@ export function TrackerApp() {
     setTimelineFilter(key === "immediate" ? "immediate" : null);
   };
   const pickCategory = (id: string) => {
+    setPersonal(false);
     setPhoneView("all");
     setCatFilter(id);
     setDueFilter(null);
@@ -1405,9 +1410,10 @@ export function TrackerApp() {
 
         <nav className="tk-side__scroll">
           {([
-            { key: "day", label: "My day", icon: <IconSun size={16} />, n: todayEntries.length ? `${todayEntries.length - todayLeft}/${todayEntries.length}` : 0, cls: "tk-nav__ico--sun", on: phoneView === "today" },
-            { key: "all", label: "All tasks", icon: <IconUpNext size={16} />, n: open.length, cls: "", on: phoneView === "all" && !catFilter && tab !== "done" },
-            { key: "done", label: "Completed", icon: <IconDoneCircle size={16} />, n: stats.done, cls: "tk-nav__ico--done", on: phoneView === "all" && tab === "done" && !catFilter },
+            { key: "day", label: "My day", icon: <IconSun size={16} />, n: todayEntries.length ? `${todayEntries.length - todayLeft}/${todayEntries.length}` : 0, cls: "tk-nav__ico--sun", on: !personal && phoneView === "today" },
+            { key: "all", label: "All tasks", icon: <IconUpNext size={16} />, n: open.length, cls: "", on: !personal && phoneView === "all" && !catFilter && tab !== "done" },
+            { key: "done", label: "Completed", icon: <IconDoneCircle size={16} />, n: stats.done, cls: "tk-nav__ico--done", on: !personal && phoneView === "all" && tab === "done" && !catFilter },
+            { key: "personal", label: "Personal", icon: <IconLock size={15} />, n: "", cls: "tk-nav__ico--personal", on: personal },
           ] as const).map((f) => (
             <button
               key={f.key}
@@ -1415,7 +1421,11 @@ export function TrackerApp() {
               className={`tk-nav ${f.on ? "is-active" : ""}`}
               aria-current={f.on ? "page" : undefined}
               onClick={() => {
-                if (f.key === "day") {
+                if (f.key === "personal") {
+                  setPersonal(true);
+                  setNavOpen(false);
+                } else if (f.key === "day") {
+                  setPersonal(false);
                   setPhoneView("today");
                   setSelDay("");
                   setCatFilter(null);
@@ -1425,7 +1435,7 @@ export function TrackerApp() {
             >
               <span className={`tk-nav__ico ${f.cls}`}>{f.icon}</span>
               <span className="tk-nav__name">{f.label}</span>
-              <span className="tk-nav__n">{f.n}</span>
+              {f.n !== "" && <span className="tk-nav__n">{f.n}</span>}
             </button>
           ))}
 
@@ -1531,6 +1541,9 @@ export function TrackerApp() {
       </aside>
 
       <main className="tk-main">
+        {personal ? (
+          <PersonalNotes isPhone={isPhone} onMenu={() => setNavOpen(true)} />
+        ) : (<>
         {/* ── Header ── */}
         <section className="tk-head">
           <button type="button" className="tk-iconbtn tk-head__menu" onClick={() => setNavOpen(true)} aria-label="Open sidebar">
@@ -1892,9 +1905,10 @@ export function TrackerApp() {
           </div>
         )}
         </>)}
+        </>)}
       </main>
 
-      {isPhone && (
+      {isPhone && !personal && (
         <button
           type="button"
           className="tk-fab"
@@ -1962,7 +1976,7 @@ export function TrackerApp() {
         );
       })()}
 
-      {todayReady && phoneView !== "today" && (
+      {todayReady && phoneView !== "today" && !personal && (
         <>
           <button
             ref={pillRef}
@@ -2071,7 +2085,7 @@ export function TrackerApp() {
           reminders={sheet.mode === "edit" ? reminderPicker(tasks.find((x) => x.id === sheet.task.id) ?? sheet.task) : undefined}
         />
       )}
-      {!loading && (
+      {!loading && !personal && (
         <button type="button" className={`sb-fab ${isPhone ? "sb-fab--phone" : ""}`} onClick={() => setSharedOpen(true)} aria-label={`Shared board${newShared ? `, ${newShared} new` : ""}`} title="Shared board">
           <IconPeople size={20} />
           {newShared > 0 && <b>{newShared}</b>}
