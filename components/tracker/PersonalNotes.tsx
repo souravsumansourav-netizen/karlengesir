@@ -3,7 +3,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { PERSONAL_COLORS, type PersonalColor, type PersonalTask } from "@/lib/tracker/personal";
-import { IconLock, IconPlus, IconSearch, IconSidebar, IconTrash } from "./icons";
+import { IconBell, IconLock, IconPlus, IconSearch, IconSidebar, IconTrash } from "./icons";
+import { ReminderPicker } from "./Reminders";
+import { NoteBody, checklistCount, plainLine } from "./NoteBody";
+
+interface PersonalReminder {
+  id: string;
+  personal_id: string;
+  remind_at: string;
+}
+
+const shortWhen = (iso: string) => {
+  const d = new Date(iso);
+  const today = new Date().toDateString() === d.toDateString();
+  return today
+    ? d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })
+    : d.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+};
 
 /**
  * Personal: private, notes-style tasks (Apple Notes layout — list on the left, the open note on the right).
@@ -38,9 +54,9 @@ function clearsIn(doneAt: string): string {
   return h >= 1 ? `Clears in ${h}h` : `Clears in ${Math.max(1, Math.round(left / 60_000))} min`;
 }
 
-const preview = (t: PersonalTask) => t.body.split("\n").find((l) => l.trim())?.trim() || "No additional text";
+const preview = (t: PersonalTask) => t.body.split("\n").map(plainLine).find((l) => l.trim())?.trim() || "No additional text";
 
-export function PersonalNotes({ isPhone, onMenu }: { isPhone: boolean; onMenu: () => void }) {
+export function PersonalNotes({ isPhone, onMenu, openId: wantOpen = null }: { isPhone: boolean; onMenu: () => void; openId?: string | null }) {
   const [items, setItems] = useState<PersonalTask[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -48,17 +64,22 @@ export function PersonalNotes({ isPhone, onMenu }: { isPhone: boolean; onMenu: (
   const [justDone, setJustDone] = useState<string | null>(null);
   const timers = useRef(new Map<string, number>());
   const titleRef = useRef<HTMLTextAreaElement>(null);
+  const [reminders, setReminders] = useState<PersonalReminder[]>([]);
 
   useEffect(() => {
     api<{ items: PersonalTask[] }>("/api/tracker/personal")
       .then((r) => {
         setItems(r.items);
-        if (!isPhone) setOpenId(r.items.find((x) => !x.done_at)?.id ?? null);
+        if (wantOpen && r.items.some((x) => x.id === wantOpen)) setOpenId(wantOpen);
+        else if (!isPhone) setOpenId(r.items.find((x) => !x.done_at)?.id ?? null);
       })
       .catch((e) => {
         setError(e instanceof Error ? e.message : "Couldn't load personal tasks.");
         setItems([]);
       });
+    api<{ items: PersonalReminder[] }>("/api/tracker/personal/reminders")
+      .then((r) => setReminders(r.items || []))
+      .catch(() => {});
     const t = timers.current;
     return () => t.forEach((id) => window.clearTimeout(id));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -127,6 +148,21 @@ export function PersonalNotes({ isPhone, onMenu }: { isPhone: boolean; onMenu: (
     if (done_at) toast.success("Done — it clears in 24 hours", { id: "personal-done" });
   };
 
+  const addReminder = async (t: PersonalTask, iso: string) => {
+    const r = await api<{ item: PersonalReminder }>("/api/tracker/personal/reminders", { method: "POST", body: JSON.stringify({ personalId: t.id, remindAt: iso }) });
+    setReminders((l) => [...l, r.item].sort((a, b) => a.remind_at.localeCompare(b.remind_at)));
+    toast.success(`Reminder set for ${shortWhen(iso)}`, { id: "personal-rem" });
+  };
+  const removeReminder = (id: string) => {
+    const before = reminders;
+    setReminders((l) => l.filter((r) => r.id !== id));
+    api(`/api/tracker/personal/reminders?id=${id}`, { method: "DELETE" }).catch(() => {
+      setReminders(before);
+      toast.error("Couldn't remove the reminder.");
+    });
+  };
+  const remOf = (id: string) => reminders.filter((r) => r.personal_id === id && Date.parse(r.remind_at) > Date.now() - 60_000);
+
   const remove = (t: PersonalTask) => {
     const before = items;
     setItems((list) => (list || []).filter((x) => x.id !== t.id));
@@ -158,7 +194,18 @@ export function PersonalNotes({ isPhone, onMenu }: { isPhone: boolean; onMenu: (
       >
         <b>{t.title.trim() || "New task"}</b>
         <span>
-          <time>{t.done_at ? clearsIn(t.done_at) : when(t.updated_at)}</time> {preview(t)}
+          <time>{t.done_at ? clearsIn(t.done_at) : when(t.updated_at)}</time>
+          {(() => {
+            const c = checklistCount(t.body);
+            return c.total > 0 && <em className={`pn-row__count ${c.done === c.total ? "is-all" : ""}`}>{c.done}/{c.total}</em>;
+          })()}
+          {!t.done_at && remOf(t.id)[0] && (
+            <em className="pn-row__rem">
+              <IconBell size={10} />
+              {shortWhen(remOf(t.id)[0].remind_at)}
+            </em>
+          )}{" "}
+          {preview(t)}
         </span>
       </button>
     </li>
@@ -249,6 +296,15 @@ export function PersonalNotes({ isPhone, onMenu }: { isPhone: boolean; onMenu: (
           {new Date(current.updated_at).toLocaleString("en-IN", { day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit" })}
           {current.done_at ? ` · ${clearsIn(current.done_at)}` : ""}
         </time>
+        <div className="pn-note__rem">
+          <ReminderPicker
+            items={remOf(current.id).map((r) => ({ id: r.id, task_id: r.personal_id, remind_at: r.remind_at }))}
+            due={null}
+            done={!!current.done_at}
+            onAdd={(iso) => addReminder(current, iso)}
+            onRemove={removeReminder}
+          />
+        </div>
         <textarea
           ref={titleRef}
           className="pn-note__title"
@@ -259,12 +315,12 @@ export function PersonalNotes({ isPhone, onMenu }: { isPhone: boolean; onMenu: (
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
-              (e.currentTarget.nextElementSibling as HTMLTextAreaElement | null)?.focus();
+              e.currentTarget.parentElement?.querySelector<HTMLElement>(".pn-body textarea, .pn-body input")?.focus();
             }
           }}
           aria-label="Title"
         />
-        <textarea className="pn-note__body" value={current.body} placeholder="Notes" onChange={(e) => edit(current.id, { body: e.target.value })} aria-label="Notes" />
+        <NoteBody value={current.body} onChange={(body) => edit(current.id, { body })} />
       </div>
     </article>
   ) : (

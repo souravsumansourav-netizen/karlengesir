@@ -424,6 +424,7 @@ const RANK_SYSTEM =
   "Weigh: deadlines and overdue days; urgency or risk in the wording (legal, launch, customer impact, approvals); " +
   "tasks blocked on someone else (move these lower); tasks whose deadline keeps moving; how long a task has been open; " +
   "and the person's working-style profile. The rule score is a hint, not the answer. " +
+  'A task with vote "up" is one the person marked as a priority: place it clearly higher. Vote "down" means less important to them now: place it lower. ' +
   'Return JSON only: {"order":[{"id":"<task id>","reason":"<max 9 words, specific, no fluff>","group":"slipping"|"waiting"|"quick"|"drop"|null}]} ' +
   "including every task id exactly once. Groups: slipping = deadline moved 2+ times or long overdue; waiting = blocked on another person or team; " +
   "quick = clearly small, could be done in under 30 minutes; drop = old, no deadline, untouched, probably no longer needed. Most tasks have group null.";
@@ -498,6 +499,8 @@ export async function dayPlan(userId: string, opts: { refresh?: boolean } = {}):
     const { profile } = await getProfile(userId, tasks);
     const top = rules.slice(0, MAX_TASKS_SENT);
     const byId = new Map(tasks.map((t) => [t.id, t]));
+    const { data: voteRows } = await db.from("tracker_votes").select("task_id, vote").eq("user_id", userId).limit(2000);
+    const votes = new Map(((voteRows || []) as { task_id: string; vote: number }[]).map((v) => [v.task_id, v.vote]));
     const payload = top.map((r) => {
       const t = byId.get(r.id)!;
       const ms = t.milestones || [];
@@ -513,6 +516,7 @@ export async function dayPlan(userId: string, opts: { refresh?: boolean } = {}):
         status: t.status,
         milestones: ms.length ? `${ms.filter((m) => m.done).length}/${ms.length}` : null,
         rule_score: r.score,
+        ...(votes.get(t.id) ? { vote: votes.get(t.id) === 1 ? "up" : "down" } : {}),
       };
     });
     const out = await askJson(RANK_SYSTEM, `Today is ${day}.\n\nWorking-style profile:\n${profile || "(none yet)"}\n\nTasks:\n${JSON.stringify(payload)}`);

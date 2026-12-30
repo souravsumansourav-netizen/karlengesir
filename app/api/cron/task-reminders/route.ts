@@ -80,6 +80,40 @@ async function run(req: NextRequest) {
     }
   }
 
+  // Personal tasks: same idea, only ever sent to their owner.
+  const { data: personal } = await db
+    .from("tracker_personal_reminders")
+    .select("id, user_id, personal_id, remind_at, tracker_personal(title, body, done_at)")
+    .is("sent_at", null)
+    .lte("remind_at", new Date(now.getTime() + GRACE_MS).toISOString())
+    .order("remind_at")
+    .limit(500);
+  for (const r of (personal || []) as unknown as { id: string; user_id: string; personal_id: string; tracker_personal: { title: string; body: string; done_at: string | null } | null }[]) {
+    res.due++;
+    const { data: claimed } = await db.from("tracker_personal_reminders").update({ sent_at: now.toISOString() }).eq("id", r.id).is("sent_at", null).select("id");
+    if (!claimed?.length) continue;
+    const p = r.tracker_personal;
+    if (!p || p.done_at) {
+      res.skipped++;
+      continue;
+    }
+    const title = p.title.trim() || "Personal task";
+    const first = p.body.split("\n").find((l) => l.trim())?.trim() || "Personal · Tap to open";
+    try {
+      const out = await sendToUser(
+        r.user_id,
+        { title: `🔒 ${title.length > 70 ? `${title.slice(0, 69)}…` : title}`, body: first.length > 110 ? `${first.slice(0, 109)}…` : first, url: `/tracker?personal=${r.personal_id}`, tag: `prem-${r.id}` },
+        site
+      );
+      if (out.sent) res.sent++;
+      else res.failed++;
+    } catch (e) {
+      console.error("[task-reminders] personal send failed", e);
+      res.failed++;
+    }
+  }
+  await db.from("tracker_personal_reminders").delete().lt("sent_at", new Date(now.getTime() - 7 * 86_400_000).toISOString());
+
   // Keep the table small: drop reminders that went out more than a week ago.
   await db.from("tracker_task_reminders").delete().lt("sent_at", new Date(now.getTime() - 7 * 86_400_000).toISOString());
 

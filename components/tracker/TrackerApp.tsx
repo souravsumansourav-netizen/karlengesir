@@ -191,6 +191,12 @@ export function TrackerApp() {
   const [phoneView, setPhoneView] = useState<"today" | "all">("today");
   /** Personal: private notes-style tasks, a separate space from every other list. */
   const [personal, setPersonal] = useState(false);
+  /** Personal note to open (from a reminder notification). */
+  const [personalOpen, setPersonalOpen] = useState<string | null>(null);
+  /** Your own up/down votes: up moves a task higher in All tasks (and tells the AI), down lower. */
+  const [votes, setVotes] = useState<Map<string, number>>(new Map());
+  /** Cards whose milestones are expanded. */
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selDay, setSelDay] = useState("");
   /** Your reminders at a chosen time (only you are notified). */
   const [reminders, setReminders] = useState<TaskReminder[]>([]);
@@ -558,6 +564,8 @@ export function TrackerApp() {
     return list.filter((t) => Date.parse(t.completed_at || t.updated_at) >= cutoff);
   }, [visible, tab, showOlder]);
   const hiddenOlder = tab === "done" && !showOlder ? visible.filter((t) => t.status === "done").length - inTab.length : 0;
+  /** Up-voted first, down-voted last; otherwise the group's own order is kept. */
+  const byVote = (l: TrackerTask[]) => (tab === "done" || !votes.size ? l : [...l].sort((a, b) => (votes.get(b.id) || 0) - (votes.get(a.id) || 0)));
   /** Sections by timeline (Immediate → Short-term → Long-term), within the picked category if any. */
   const sections = useMemo(() => {
     const inCat = inTab.filter((t) => !catFilter || catOf(t) === catFilter);
@@ -579,7 +587,7 @@ export function TrackerApp() {
         { id: "next", name: "Up next", hint: aiPlan?.provider && aiPlan.provider !== "rules" ? "Ordered by AI" : "Ordered by deadline and urgency", list: main },
         ...SMART_GROUPS.map((g) => ({ id: g.key, name: g.label, hint: g.hint, list: grouped.get(g.key) || [] })),
       ];
-      return smart.filter((g) => g.list.length > 0);
+      return smart.filter((g) => g.list.length > 0).map((g) => ({ ...g, list: byVote(g.list) }));
     }
     const groups: { id: string; name: string; hint: string; list: TrackerTask[] }[] = [
       { id: "overdue", name: "Overdue", hint: "Past their due date", list: sortTasks(late, tab, "due") },
@@ -590,8 +598,8 @@ export function TrackerApp() {
         list: sortTasks(rest.filter((t) => t.timeline === tl.key), tab, sortBy),
       })),
     ];
-    return groups.filter((g) => g.list.length > 0);
-  }, [inTab, catFilter, catOf, tab, sortBy, aiIndex, aiInfo, aiPlan]);
+    return groups.filter((g) => g.list.length > 0).map((g) => ({ ...g, list: byVote(g.list) }));
+  }, [inTab, catFilter, catOf, tab, sortBy, aiIndex, aiInfo, aiPlan, votes]); // eslint-disable-line react-hooks/exhaustive-deps
   const shownCount = sections.reduce((a, g) => a + g.list.length, 0);
   const catInfo = (id: string) => (id === "none" ? { name: "Uncategorised", color: "#8e8e93" } : spaceCats.find((c) => c.id === id));
 
@@ -810,10 +818,21 @@ export function TrackerApp() {
     const onToday = todayIds.has(t.id);
     const when = dueWords(t);
     const rem = remindersByTask.get(t.id);
+    const myVote = votes.get(t.id) || 0;
+    const open_ = expanded.has(t.id) && ms.length > 0;
+    const toggleOpen = (e: React.SyntheticEvent) => {
+      e.stopPropagation();
+      setExpanded((s) => {
+        const n = new Set(s);
+        if (n.has(t.id)) n.delete(t.id);
+        else n.add(t.id);
+        return n;
+      });
+    };
     return (
       <article
         key={t.id}
-        className={`tc-card ${isDone ? "is-done" : ""} ${overdue ? "is-late" : ""} ${fresh === t.id ? "is-fresh" : ""}`}
+        className={`tc-card ${isDone ? "is-done" : ""} ${overdue ? "is-late" : ""} ${fresh === t.id ? "is-fresh" : ""} ${!isDone && myVote === 1 ? "is-up" : ""} ${!isDone && myVote === -1 ? "is-down" : ""} ${open_ ? "is-expanded" : ""}`}
         style={{
           ["--g-hi" as string]: mesh.hi,
           ["--g-mid" as string]: mesh.mid,
@@ -876,14 +895,73 @@ export function TrackerApp() {
             </p>
           )}
           {ms.length > 0 && (
-            <span className="tc-seg" aria-label={`${doneMs} of ${ms.length} steps done`}>
+            <button
+              type="button"
+              className="tc-seg tc-seg--btn"
+              aria-expanded={open_}
+              aria-label={`${doneMs} of ${ms.length} steps done. ${open_ ? "Hide" : "Show"} steps`}
+              title={open_ ? "Hide steps" : "Show steps"}
+              onClick={toggleOpen}
+              onKeyDown={(e) => e.stopPropagation()}
+            >
               {ms.slice(0, 12).map((m) => (
                 <i key={m.id} className={m.done ? "is-on" : m === next ? "is-next" : ""} />
               ))}
-            </span>
+            </button>
+          )}
+          {open_ && (
+            <ul className="tc-steps" onClick={(e) => e.stopPropagation()}>
+              {ms.map((m) => (
+                <li key={m.id} className={m.done ? "is-done" : m === next ? "is-next" : ""}>
+                  <button
+                    type="button"
+                    className="tc-step"
+                    aria-pressed={m.done}
+                    disabled={isDone}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleMilestone(t, m.id);
+                    }}
+                  >
+                    <span className="tc-step__box" aria-hidden="true">{m.done && <IconCheck size={10} />}</span>
+                    <span className="tc-step__text">{m.title}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
         <div className="tc-side">
+          {!isDone && (
+            <span className="tc-vote" role="group" aria-label="Priority vote">
+              <button
+                type="button"
+                className={`tc-vote__btn ${myVote === 1 ? "is-on" : ""}`}
+                aria-pressed={myVote === 1}
+                aria-label={myVote === 1 ? "Remove upvote" : "Upvote: more important"}
+                title={myVote === 1 ? "Upvoted — tap to undo" : "Upvote: more important"}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  vote(t, 1);
+                }}
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" /></svg>
+              </button>
+              <button
+                type="button"
+                className={`tc-vote__btn tc-vote__btn--down ${myVote === -1 ? "is-on" : ""}`}
+                aria-pressed={myVote === -1}
+                aria-label={myVote === -1 ? "Remove downvote" : "Downvote: less important"}
+                title={myVote === -1 ? "Downvoted — tap to undo" : "Downvote: less important"}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  vote(t, -1);
+                }}
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14M5.5 12.5 12 19l6.5-6.5" /></svg>
+              </button>
+            </span>
+          )}
           {t.has_email && (
             <button
               type="button"
@@ -1181,6 +1259,13 @@ export function TrackerApp() {
     if (loading || deepLinked.current) return;
     deepLinked.current = true;
     const url = new URL(window.location.href);
+    const pid = url.searchParams.get("personal");
+    if (pid) {
+      url.searchParams.delete("personal");
+      window.history.replaceState(null, "", url.pathname + url.search);
+      setPersonal(true);
+      setPersonalOpen(pid);
+    }
     const id = url.searchParams.get("task");
     if (!id) return;
     url.searchParams.delete("task");
@@ -1242,6 +1327,38 @@ export function TrackerApp() {
   const isFileDrag = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
 
   /** Tick a milestone (from a card or the map). Status follows; a change gets an Undo. */
+  const vote = (t: TrackerTask, v: 1 | -1) => {
+    const before = votes.get(t.id) || 0;
+    const next = before === v ? 0 : v;
+    setVotes((m) => {
+      const n = new Map(m);
+      if (next) n.set(t.id, next);
+      else n.delete(t.id);
+      return n;
+    });
+    if (next === 1) toast.success("Marked as a priority — moved up", { id: `vote-${t.id}` });
+    else if (next === -1) toast("Moved down", { id: `vote-${t.id}`, icon: "↓" });
+    fetch("/api/tracker/votes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ taskId: t.id, vote: next }) })
+      .then((r) => {
+        if (!r.ok) throw new Error();
+      })
+      .catch(() => {
+        setVotes((m) => {
+          const n = new Map(m);
+          if (before) n.set(t.id, before);
+          else n.delete(t.id);
+          return n;
+        });
+        toast.error("Couldn't save your vote.");
+      });
+  };
+  useEffect(() => {
+    fetch("/api/tracker/votes")
+      .then((r) => (r.ok ? r.json() : { votes: {} }))
+      .then((j) => setVotes(new Map(Object.entries((j.votes || {}) as Record<string, number>))))
+      .catch(() => {});
+  }, []);
+
   const toggleMilestone = (t: TrackerTask, milestoneId: string) => {
     const milestones = t.milestones.map((m) =>
       m.id === milestoneId ? { ...m, done: !m.done, done_on: !m.done ? new Date().toISOString().slice(0, 10) : null } : m
@@ -1542,7 +1659,7 @@ export function TrackerApp() {
 
       <main className="tk-main">
         {personal ? (
-          <PersonalNotes isPhone={isPhone} onMenu={() => setNavOpen(true)} />
+          <PersonalNotes isPhone={isPhone} onMenu={() => setNavOpen(true)} openId={personalOpen} />
         ) : (<>
         {/* ── Header ── */}
         <section className="tk-head">
