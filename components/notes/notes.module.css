@@ -1346,6 +1346,8 @@
    ============================================================ */
 .boardContainer { padding-bottom: 9rem; }
 
+/* In the installed app, the tab bar's + starts a note (it opens this same composer). */
+:global(html.has-tabbar) .dock { display: none; }
 .dock {
   --glass: rgba(40, 40, 44, 0.62);
   --glass-edge: rgba(255, 255, 255, 0.14);

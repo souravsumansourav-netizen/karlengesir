@@ -33,6 +33,7 @@ import { formatShort, ReminderPicker } from "./Reminders";
 import { InboxPanel, type InboxItem, type InboxState } from "./InboxPanel";
 import { AskPanel, type AskSource } from "@/components/ai/AskPanel";
 import { PersonalNotes } from "./PersonalNotes";
+import { useTabAction } from "@/lib/app/tabAction";
 import { TaskView } from "./TaskView";
 import { TodaySheet, type TodayEntry } from "./TodaySheet";
 import { SharedBoard } from "./SharedBoard";
@@ -1359,6 +1360,15 @@ export function TrackerApp() {
       .catch(() => {});
   }, []);
 
+  const newTask = () =>
+    setSheet({
+      mode: "create",
+      draft: blankDraft(),
+      ...(phoneView === "today" ? { planFor: selDay && selDay > todayISO() ? selDay : todayISO() } : {}),
+    });
+  // The installed app's tab bar + (Personal gives its own while open).
+  useTabAction(personal ? null : "New task", newTask);
+
   const toggleMilestone = (t: TrackerTask, milestoneId: string) => {
     const milestones = t.milestones.map((m) =>
       m.id === milestoneId ? { ...m, done: !m.done, done_on: !m.done ? new Date().toISOString().slice(0, 10) : null } : m
@@ -1693,6 +1703,12 @@ export function TrackerApp() {
             )}
           </div>
           <div className="tk-head__actions">
+            {isPhone && !loading && (
+              <button type="button" className="tk-tool tk-tool--inbox tk-tool--shared" onClick={() => setSharedOpen(true)} title="Shared board" aria-label={`Shared board${newShared ? `, ${newShared} new` : ""}`}>
+                <IconPeople size={16} />
+                {newShared > 0 && <span className="tk-badge">{newShared > 9 ? "9+" : newShared}</span>}
+              </button>
+            )}
             <button
               type="button"
               className="tk-tool tk-tool--inbox"
@@ -2202,7 +2218,7 @@ export function TrackerApp() {
           reminders={sheet.mode === "edit" ? reminderPicker(tasks.find((x) => x.id === sheet.task.id) ?? sheet.task) : undefined}
         />
       )}
-      {!loading && !personal && (
+      {!loading && !personal && !isPhone && (
         <button type="button" className={`sb-fab ${isPhone ? "sb-fab--phone" : ""}`} onClick={() => setSharedOpen(true)} aria-label={`Shared board${newShared ? `, ${newShared} new` : ""}`} title="Shared board">
           <IconPeople size={20} />
           {newShared > 0 && <b>{newShared}</b>}

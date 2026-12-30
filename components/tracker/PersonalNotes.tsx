@@ -6,6 +6,7 @@ import { PERSONAL_COLORS, type PersonalColor, type PersonalTask } from "@/lib/tr
 import { IconBell, IconLock, IconPlus, IconSearch, IconSidebar, IconTrash } from "./icons";
 import { ReminderPicker } from "./Reminders";
 import { NoteBody, checklistCount, plainLine } from "./NoteBody";
+import { useTabAction } from "@/lib/app/tabAction";
 
 interface PersonalReminder {
   id: string;
@@ -173,6 +174,8 @@ export function PersonalNotes({ isPhone, onMenu, openId: wantOpen = null }: { is
     });
   };
 
+  useTabAction("New personal task", () => void create());
+
   /* Leaving a note that was never written in removes it. */
   const leave = () => {
     if (current && !current.title.trim() && !current.body.trim() && !current.done_at) remove(current);
@@ -258,7 +261,7 @@ export function PersonalNotes({ isPhone, onMenu, openId: wantOpen = null }: { is
   );
 
   const note = current ? (
-    <article className={`pn-note ${current.done_at ? "is-done" : ""}`} style={{ ["--rb" as string]: RIBBON[current.color] }} key={current.id}>
+    <article className={`pn-note ${current.done_at ? "is-done" : ""}`} style={{ ["--rb" as string]: RIBBON[current.color] }} key={current.id} data-hide-tabbar={isPhone || undefined}>
       <span className="pn-ribbon" aria-hidden="true" />
       <header className="pn-note__bar">
         {isPhone && (

@@ -9,6 +9,7 @@ import { FileHero } from "@/components/FileHero";
 import { UploadModal } from "@/components/UploadModal";
 import { LoadingSkeleton, EmptyState } from "@/components/LoadingSkeleton";
 import { AskPanel, type AskSource } from "@/components/ai/AskPanel";
+import { useTabAction } from "@/lib/app/tabAction";
 export default function HomePage() {
   const [showUpload, setShowUpload] = useState(false);
   const [heroFiles, setHeroFiles] = useState<File[]>([]);
@@ -17,6 +18,7 @@ export default function HomePage() {
     setHeroFiles(picked);
     setShowUpload(true);
   };
+  useTabAction("Upload files", () => openUpload());
   const [view, setView] = useState<"grid" | "list">("grid");
   const [askOpen, setAskOpen] = useState(false);
   const [askAttach, setAskAttach] = useState<AskSource | null>(null);

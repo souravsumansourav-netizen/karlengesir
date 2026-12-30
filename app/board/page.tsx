@@ -11,6 +11,7 @@ import { NoteModal } from "@/components/notes/NoteModal";
 import { NoteSkeleton } from "@/components/notes/NoteSkeleton";
 import { EmptyNotes } from "@/components/notes/EmptyNotes";
 import styles from "@/components/notes/notes.module.css";
+import { useTabAction } from "@/lib/app/tabAction";
 
 type Range = "all" | "today" | "week" | "month";
 const TABS: { key: Range; label: string }[] = [
@@ -75,6 +76,7 @@ export default function NotesBoardPage() {
     setClosing(false);
     setComposing(true);
   };
+  useTabAction("New note", () => startNote());
   const [range, setRange] = useState<Range>("all");
   const [month, setMonth] = useState(() => {
     const n = new Date();

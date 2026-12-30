@@ -2585,3 +2585,6 @@ html.has-tabbar .sb-fab--phone { bottom: calc(var(--tab-offset) + 4px); }
 .pn-row__count { margin-right: 5px; font-style: normal; font-weight: 650; color: color-mix(in srgb, var(--rb) 70%, var(--pn-ink)); }
 .pn-row__count.is-all { color: var(--pn-muted); }
 @media (prefers-reduced-motion: reduce) { .pn-item__box.is-on { animation: none; } }
+
+/* "Today" on the cover: lift it so letters with tails (y, g) aren't cut off */
+.dv-cover .cv-title { bottom: 0.06em; }

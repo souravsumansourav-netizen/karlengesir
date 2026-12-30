@@ -11,6 +11,7 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { useCurrentTabAction } from "@/lib/app/tabAction";
 import "./app-shell.css";
 
 type Tab = { href: string; label: string; match: (p: string) => boolean; icon: (on: boolean) => React.ReactNode };
@@ -67,6 +68,65 @@ function Shell() {
     el.classList.toggle("is-app", standalone);
     return () => el.classList.remove("has-tabbar");
   }, [showBar, standalone]);
+
+  /* The bar steps aside while a sheet or full-screen editor is open. */
+  const [covered, setCovered] = useState(false);
+  useEffect(() => {
+    if (!showBar) return;
+    let raf = 0;
+    // Some sheets stay mounted while closed (moved off-screen or faded out): only count ones you can see.
+    const onScreen = (el: Element) => {
+      if (el.closest('[aria-hidden="true"], [inert]')) return false;
+      const r = el.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2 || r.right <= 1 || r.left >= window.innerWidth - 1 || r.bottom <= 1 || r.top >= window.innerHeight - 1) return false;
+      const cs = getComputedStyle(el);
+      return cs.visibility !== "hidden" && cs.display !== "none" && Number(cs.opacity) > 0.05;
+    };
+    const check = () => {
+      raf = 0;
+      setCovered(Array.from(document.querySelectorAll('[aria-modal="true"], [data-hide-tabbar]')).some(onScreen));
+    };
+    const later = () => {
+      if (!raf) raf = requestAnimationFrame(check);
+    };
+    const mo = new MutationObserver(later);
+    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-modal", "data-hide-tabbar", "class", "hidden", "inert", "aria-hidden"] });
+    document.addEventListener("transitionend", later, true);
+    document.addEventListener("animationend", later, true);
+    check();
+    return () => {
+      mo.disconnect();
+      document.removeEventListener("transitionend", later, true);
+      document.removeEventListener("animationend", later, true);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [showBar]);
+
+  /* Scrolling down shrinks the bar to icons; scrolling up (or a tap) brings the labels back. */
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    if (!showBar) return;
+    const last = new WeakMap<EventTarget, number>();
+    const onScroll = (e: Event) => {
+      const t = e.target === document ? document.scrollingElement : (e.target as HTMLElement);
+      if (!t || !(t instanceof HTMLElement)) return;
+      const y = t.scrollTop;
+      const prev = last.get(t) ?? y;
+      last.set(t, y);
+      if (y < 40) setCompact(false);
+      else if (y - prev > 6) setCompact(true);
+      else if (prev - y > 6) setCompact(false);
+    };
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    return () => document.removeEventListener("scroll", onScroll, { capture: true });
+  }, [showBar]);
+  useEffect(() => setCompact(false), [pathname]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("tabbar-hidden", showBar && covered);
+  }, [showBar, covered]);
+
+  const action = useCurrentTabAction();
 
   /* install offer */
   const [deferred, setDeferred] = useState<InstallEvent | null>(null);
@@ -131,7 +191,9 @@ function Shell() {
 
   return (
     <>
+      {showBar && <div className={`fs-tabfade ${covered ? "is-off" : ""}`} aria-hidden="true" />}
       {showBar && (
+        <div className={`fs-dock ${covered ? "is-hidden" : ""} ${compact ? "is-compact" : ""} ${action ? "has-action" : ""}`} aria-hidden={covered || undefined} onClickCapture={() => compact && setCompact(false)}>
         <nav className="fs-tabbar" aria-label="App" style={{ ["--i" as string]: active }}>
           <span className="fs-tabbar__pill" aria-hidden="true" />
           {TABS.map((t, i) => {
@@ -155,6 +217,14 @@ function Shell() {
             );
           })}
         </nav>
+        {action && (
+          <button type="button" className="fs-tabnew" onClick={action.run} aria-label={action.label} title={action.label}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </button>
+        )}
+        </div>
       )}
 
       {offer && (

@@ -89,7 +89,7 @@ export function TaskView(p: Props) {
           <div className="tq-head__row">
             <span className="tq-eyebrow">
               {p.category && <span>{p.category.name}</span>}
-              <span>{p.typeName}</span>
+              {p.category?.name.trim().toLowerCase() !== p.typeName.trim().toLowerCase() && <span>{p.typeName}</span>}
             </span>
             <button type="button" className="tq-close" onClick={close} aria-label="Close">
               <IconClose size={15} />

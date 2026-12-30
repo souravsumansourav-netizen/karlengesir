@@ -416,7 +416,7 @@ export function AskPanel({ open, attach, onClose, onTasksAdded }: Props) {
   return (
     <div className={`ask-layer ${closing ? "is-closing" : ""}`}>
       <button type="button" className="ask-scrim" aria-label="Close Ask AI" onClick={close} />
-      <aside className="ask" role="dialog" aria-label="Ask AI">
+      <aside className="ask" role="dialog" aria-modal="true" aria-label="Ask AI">
         <header className="ask__head">
           <span className="ask__badge"><Spark size={15} /></span>
           <div className="ask__titles">
