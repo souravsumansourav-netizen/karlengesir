@@ -108,7 +108,7 @@ export function NoteBody({ value, onChange, disabled }: { value: string; onChang
     commit(next);
   };
 
-  const onCheckKey = (b: Extract<Block, { kind: "check" }>, e: React.KeyboardEvent<HTMLInputElement>) => {
+  const onCheckKey = (b: Extract<Block, { kind: "check" }>, e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     const el = e.currentTarget;
     const caret = el.selectionStart ?? 0;
     if (e.key === "Enter") {
@@ -129,7 +129,8 @@ export function NoteBody({ value, onChange, disabled }: { value: string; onChang
       const next = [...lines];
       next[b.at] = b.text;
       commit(next, { line: b.at, at: 0 });
-    } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+    } else if ((e.key === "ArrowUp" && caret === 0) || (e.key === "ArrowDown" && caret === b.text.length)) {
+      // A long item wraps, so arrows move within it until the caret reaches its start or end.
       e.preventDefault();
       const to = e.key === "ArrowUp" ? b.at - 1 : b.at + 1;
       if (to >= 0 && to < lines.length) setFocus({ line: to, at: Math.min(caret, plainLine(lines[to]).length) });
@@ -195,14 +196,15 @@ export function NoteBody({ value, onChange, disabled }: { value: string; onChang
             >
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
             </button>
-            <input
+            <textarea
               data-start={b.at}
               data-end={b.at + 1}
               className="pn-item__text"
+              rows={1}
               value={b.text}
               disabled={disabled}
               placeholder="List item"
-              onChange={(e) => setCheck(b.at, b.done, e.target.value.replace(/^\s+/, ""))}
+              onChange={(e) => setCheck(b.at, b.done, e.target.value.replace(/\n/g, " ").replace(/^\s+/, ""))}
               onKeyDown={(e) => onCheckKey(b, e)}
               aria-label="Checklist item"
             />
