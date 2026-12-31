@@ -125,10 +125,28 @@ export function LearningApp() {
     add(link);
   }, [items, params]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useTabAction("Add a link", () => {
+  /** One tap: read the copied link and summarise it (iPhone shows its own small "Paste" bubble to confirm). */
+  const pasteLink = async () => {
+    if (busy) return;
+    try {
+      const text = await navigator.clipboard.readText();
+      const link = firstUrl(text);
+      if (link) {
+        setUrl(link);
+        add(link, { note });
+        return;
+      }
+      toast("No link copied — in YouTube or Instagram tap Share → Copy link first.", { icon: "🔗", id: "ln-paste" });
+    } catch {
+      // Clipboard reading blocked: fall back to the box.
+      toast("Long-press the box and tap Paste.", { icon: "🔗", id: "ln-paste" });
+    }
     window.scrollTo({ top: 0, behavior: "smooth" });
     window.setTimeout(() => inputRef.current?.focus(), 250);
-  });
+  };
+
+  // The installed app's + pastes straight away.
+  useTabAction("Paste a link", () => void pasteLink());
 
   const remove = (it: LearningItem) => {
     const before = items;
@@ -200,7 +218,7 @@ export function LearningApp() {
                 add(link);
               }
             }}
-            placeholder="Paste a YouTube, Instagram, TikTok or X link"
+            placeholder="Copy a link, then tap Paste link"
             aria-label="Link to save"
             inputMode="url"
             disabled={!!busy}
@@ -208,9 +226,16 @@ export function LearningApp() {
           <button type="button" className={`ln-add__note ${showNote ? "is-on" : ""}`} onClick={() => setShowNote((v) => !v)} aria-pressed={showNote} title="Add the post's caption or your notes">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" /></svg>
           </button>
-          <button type="submit" className="ln-add__go" disabled={!url.trim() || !!busy}>
-            {busy ? <span className="ln-spin" aria-hidden="true" /> : "Add"}
-          </button>
+          {url.trim() || busy ? (
+            <button type="submit" className="ln-add__go" disabled={!url.trim() || !!busy}>
+              {busy ? <span className="ln-spin" aria-hidden="true" /> : "Add"}
+            </button>
+          ) : (
+            <button type="button" className="ln-add__go ln-add__paste" onClick={() => void pasteLink()}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="8" y="3" width="8" height="4" rx="1.5" /><path d="M16 5h1.5A1.5 1.5 0 0 1 19 6.5v13a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 19.5v-13A1.5 1.5 0 0 1 6.5 5H8" /></svg>
+              Paste link
+            </button>
+          )}
         </div>
         {showNote && (
           <textarea className="ln-add__text" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional: paste the post's caption or your own notes — useful for Instagram and X posts" rows={3} />

@@ -137,3 +137,8 @@
   .ln-card.is-fresh, .ln-busy__step, .ln-spin, .ln-skel i, .ln-thumb--skel { animation: none; }
 }
 .ln-table th { white-space: nowrap; }
+.ln-add__paste { display: inline-flex; align-items: center; gap: 7px; background: var(--ln-accent); color: #fff; box-shadow: 0 8px 18px -10px var(--ln-accent); animation: lnPasteIn 320ms var(--ln-spring); }
+@keyframes lnPasteIn { from { opacity: 0; transform: scale(0.92); } }
+@media (max-width: 640px) { .ln-add__paste { padding: 0 14px; } }
+@media (prefers-reduced-motion: reduce) { .ln-add__paste { animation: none; } }
+.ln-title, .ln-points li, .ln-table td { overflow-wrap: anywhere; }
