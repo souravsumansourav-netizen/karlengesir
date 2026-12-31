@@ -322,6 +322,47 @@ export async function askJson(system: string, user: string): Promise<{ data: unk
   return null;
 }
 
+/**
+ * Gemini watches a public YouTube video itself (sound and picture) and answers in JSON. Only Gemini can
+ * do this, and it costs far more tokens than reading a transcript, so callers use it as a last resort.
+ * Low media resolution keeps it to roughly 100 tokens a second of video.
+ */
+export async function askGeminiVideo(system: string, user: string, videoUrl: string): Promise<{ data: unknown; provider: Provider } | null> {
+  const day = todayIST();
+  if (!(await usable("gemini", day))) return null;
+  const fast = getEnvVar("GEMINI_FAST_MODEL") ?? "gemini-3.5-flash-lite";
+  const models = [...new Set([modelOf("gemini"), fast])].filter((m) => m && m !== "off" && geminiOut.get(m) !== day);
+  for (const model of models) {
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-goog-api-key": keyOf("gemini")! },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: system }] },
+          contents: [{ role: "user", parts: [{ file_data: { file_uri: videoUrl, mime_type: "video/*" } }, { text: user }] }],
+          generationConfig: { responseMimeType: "application/json", temperature: 0.2, mediaResolution: "MEDIA_RESOLUTION_LOW" },
+        }),
+        signal: AbortSignal.timeout(90_000),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const daily = res.status === 429 && /per ?day|daily|PerDay/i.test(JSON.stringify(json));
+        if (daily) geminiOut.set(model, day);
+        console.warn(`[ai] gemini video (${model}) failed:`, res.status, String(json?.error?.message || "").slice(0, 160));
+        continue;
+      }
+      const text = json?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || "").join("") || "";
+      if (!text) continue;
+      await count("gemini", day);
+      await countTokens("gemini", day, Number(json?.usageMetadata?.totalTokenCount) || 0).catch(() => {});
+      return { data: parseJson(text), provider: "gemini" };
+    } catch (e) {
+      console.warn(`[ai] gemini video (${model}) failed:`, e instanceof Error ? e.message : e);
+    }
+  }
+  return null;
+}
+
 /* ── The person's board ── */
 
 /** Open tasks on someone's board: their own, plus shared ones they added. */

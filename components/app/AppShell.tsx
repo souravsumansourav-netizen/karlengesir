@@ -3,7 +3,7 @@
 /**
  * FileShare as an installed app (PWA).
  * - Registers the service worker (production only).
- * - When opened from the home screen, shows a floating tab bar: Tracker · Notes · Files.
+ * - When opened from the home screen, shows a floating tab bar: Tracker · Notes · Learning · Files.
  * - In a phone browser, offers to install (Android: real Install button; iPhone: how-to hint).
  * The website itself looks exactly as before.
  */
@@ -19,6 +19,7 @@ type Tab = { href: string; label: string; match: (p: string) => boolean; icon: (
 const TABS: Tab[] = [
   { href: "/tracker", label: "Tracker", match: (p) => p === "/tracker" || p.startsWith("/tracker/"), icon: (on) => <IconTracker on={on} /> },
   { href: "/board", label: "Notes", match: (p) => p === "/board" || p.startsWith("/board/"), icon: (on) => <IconNotes on={on} /> },
+  { href: "/learning", label: "Learning", match: (p) => p === "/learning" || p.startsWith("/learning/"), icon: (on) => <IconLearning on={on} /> },
   { href: "/", label: "Files", match: (p) => p === "/", icon: (on) => <IconFiles on={on} /> },
 ];
 
@@ -288,6 +289,15 @@ function IconNotes({ on }: { on: boolean }) {
       <path d="M5 3.5h14a1.5 1.5 0 0 1 1.5 1.5v9.6L14.6 20.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5z" fill={on ? "currentColor" : "none"} />
       <path d="M20.5 14.6h-4.4a1.5 1.5 0 0 0-1.5 1.5v4.4" stroke={on ? "var(--fs-tab-cut)" : "currentColor"} />
       <path d="M7.5 8.5h9M7.5 12h6" stroke={on ? "var(--fs-tab-cut)" : "currentColor"} />
+    </svg>
+  );
+}
+function IconLearning({ on }: { on: boolean }) {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3.5a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.1v.6h5v-.6c0-.8.4-1.6 1.1-2.1A6 6 0 0 0 12 3.5z" fill={on ? "currentColor" : "none"} />
+      <path d="M9.8 20.5h4.4" />
+      <path d="M12 7.5v3.2M10.4 9.1h3.2" stroke={on ? "var(--fs-tab-cut)" : "currentColor"} />
     </svg>
   );
 }

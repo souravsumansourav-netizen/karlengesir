@@ -58,6 +58,7 @@ export function Navbar() {
           {isAdmin && link("/board", "Notes Board")}
           {isAdmin && link("/docs", "Docs")}
           {isAdmin && link("/tracker", "Tracker")}
+          {isAdmin && link("/learning", "Learning")}
           {link("/drive", "Drive")}
           {isAdmin && link("/admin", "Admin")}
 

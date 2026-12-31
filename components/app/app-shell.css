@@ -63,19 +63,19 @@ html.tabbar-hidden body { padding-bottom: 0; }
 .fs-tabnew:focus-visible { outline: 2px solid #0a84ff; outline-offset: 3px; }
 @keyframes fsNewIn { from { opacity: 0; transform: scale(0.6); } }
 
-.fs-dock.has-action .fs-tabbar { --w: 84px; }
+.fs-dock.has-action .fs-tabbar { --w: 68px; }
 /* Compact while scrolling down: icons only, a slimmer bar */
-.fs-dock.is-compact .fs-tabbar { --w: 64px; height: 48px; }
+.fs-dock.is-compact .fs-tabbar { --w: 54px; height: 48px; }
 .fs-dock.is-compact .fs-tab span { opacity: 0; max-height: 0; }
 .fs-dock.is-compact .fs-tabnew { width: 48px; height: 48px; }
 
 /* ── Tab bar ── */
 .fs-tabbar {
   --fs-tab-cut: #fff;
-  --w: 96px;
+  --w: 84px;
   position: relative;
   display: grid;
-  grid-template-columns: repeat(3, var(--w));
+  grid-template-columns: repeat(4, var(--w));
   height: var(--fs-tab-h);
   padding: 5px;
   border-radius: 999px;

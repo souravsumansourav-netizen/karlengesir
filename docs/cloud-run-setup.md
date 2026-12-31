@@ -215,3 +215,17 @@ What is sent to the AI for ordering: task titles, the first 300 characters of th
 2. Uses the same keys as above, in the same order.
 
 How it stays inside the free limits: files are read in the browser. For spreadsheets the AI only gets the column names, types, basic stats and about 12 sample rows; it replies with a calculation that the browser runs on every row, so totals are exact and a 100,000-row sheet costs about the same as a 100-row one. PDFs, Word and text files send at most about 26,000 characters, picking the parts that match the question. Email addresses (and +country-code phone numbers) are hidden before sending. Only questions and answers are saved, never file contents.
+
+## Learning (links → summary + tools)
+
+Run `supabase/learning.sql` once. Optional variables (Cloud Run → Edit & deploy new revision → Variables & secrets):
+
+| Name | What it's for |
+|---|---|
+| `WEBSHARE_PROXY_URLS` | Your Webshare proxies, comma-separated, exactly as Webshare lists them (`host:port:username:password`) or as `http://username:password@host:port`. Used only when YouTube blocks Cloud Run from reading captions. Residential proxies work best. |
+| `SUPADATA_API_KEY` | Supadata free plan key. Reads captions when YouTube can't, and Instagram / TikTok / X posts. |
+| `SUPADATA_MONTHLY_CREDITS` | Optional. Your plan's monthly credits (default 100) for the meter on the Learning page. |
+
+Order for each link: YouTube captions → same through a proxy → Supadata → Gemini watches the video (YouTube only). The summary uses the usual AI chain (Gemini → OpenRouter → Groq).
+
+Sharing: on Android, FileShare appears in the share sheet once the app is reinstalled from the home screen. On iPhone, make a Shortcut (Share Sheet → URLs) whose last action is **Open URLs** with `https://<your site>/learning?url=` followed by the shared URL.
