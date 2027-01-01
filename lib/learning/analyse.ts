@@ -1,15 +1,46 @@
 import { driveDb } from "@/lib/drive/server";
 import { askGeminiVideo, askJson, PROVIDER_LABEL, type Provider } from "@/lib/tracker/ai";
-import { parseLink } from "./link";
+import { isPicturePost, parseLink } from "./link";
 import { pageMeta, supadataTranscript, youtubeMeta, youtubeTranscript } from "./transcript";
 import { LEARNING_COLUMNS, type LearningItem, type LearningTool } from "./types";
 
 const SYSTEM =
   "You turn a short social video or post into a quick reference card. Reply with JSON only: " +
-  '{"topic":"<one line, max 12 words>","summary":["<3 to 5 short bullets, each under 20 words, concrete>"],' +
+  '{"topic":"<one line, max 12 words>","category":"<1-3 word group, Title case, e.g. Video editing, Local AI, Coding, Productivity>","summary":["<3 to 5 short bullets, each under 20 words, concrete>"],' +
   '"tools":[{"name":"<tool, app, library, site or AI model>","what":"<what it does, max 15 words>","link":"<official https URL only if you are sure, else null>"}]}. ' +
   "List only tools actually discussed or shown, each once, in the order they appear. No tools mentioned → \"tools\": []. " +
-  "Never invent links or features. Write in plain English even if the source is in another language.";
+  "Never invent links or features. Write in plain English even if the source is in another language. " +
+  "For category, reuse one of the person's existing categories when it fits; make a new one only if none does.";
+
+/** The person's categories so far, most used first — so the AI keeps reusing them. */
+export async function userCategories(userId: string): Promise<string[]> {
+  const { data } = await driveDb().from("learning_items").select("category").eq("user_id", userId).not("category", "is", null).limit(1000);
+  const n = new Map<string, number>();
+  for (const r of (data || []) as { category: string | null }[]) if (r.category) n.set(r.category, (n.get(r.category) || 0) + 1);
+  return [...n.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c).slice(0, 30);
+}
+export function cleanCategory(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const s = v.replace(/\s+/g, " ").trim().slice(0, 32);
+  return s ? s[0].toUpperCase() + s.slice(1) : null;
+}
+/** Normalise a tools list (AI reply or your edits). */
+export function cleanTools(list: unknown): LearningTool[] {
+  const str = (v: unknown, n: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
+  const seen = new Set<string>();
+  const tools: LearningTool[] = [];
+  for (const t of Array.isArray(list) ? list : []) {
+    const o = (t || {}) as { name?: unknown; what?: unknown; link?: unknown };
+    const name = str(o.name, 80);
+    if (!name || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    let link = str(o.link, 300);
+    if (link && !/^https?:\/\//i.test(link) && /^[\w-]+(\.[\w-]+)+/.test(link)) link = `https://${link}`;
+    tools.push({ name, what: str(o.what, 160), link: /^https?:\/\/[^\s]+\.[^\s]+/i.test(link) ? link : null });
+    if (tools.length >= 20) break;
+  }
+  return tools;
+}
 
 const MAX_TRANSCRIPT = 14_000;
 
@@ -21,22 +52,11 @@ export class LearnError extends Error {
   }
 }
 
-function clean(data: unknown): { topic: string; summary: string[]; tools: LearningTool[] } {
-  const d = (data || {}) as { topic?: unknown; summary?: unknown; tools?: unknown };
+function clean(data: unknown): { topic: string; summary: string[]; tools: LearningTool[]; category: string | null } {
+  const d = (data || {}) as { topic?: unknown; summary?: unknown; tools?: unknown; category?: unknown };
   const str = (v: unknown, n: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
   const summary = (Array.isArray(d.summary) ? d.summary : []).map((s) => str(s, 240)).filter(Boolean).slice(0, 6);
-  const seen = new Set<string>();
-  const tools: LearningTool[] = [];
-  for (const t of Array.isArray(d.tools) ? d.tools : []) {
-    const o = (t || {}) as { name?: unknown; what?: unknown; link?: unknown };
-    const name = str(o.name, 80);
-    if (!name || seen.has(name.toLowerCase())) continue;
-    seen.add(name.toLowerCase());
-    const link = str(o.link, 300);
-    tools.push({ name, what: str(o.what, 160), link: /^https:\/\/[^\s]+\.[^\s]+/.test(link) ? link : null });
-    if (tools.length >= 15) break;
-  }
-  return { topic: str(d.topic, 140), summary, tools };
+  return { topic: str(d.topic, 140), summary, tools: cleanTools(d.tools).slice(0, 15), category: cleanCategory(d.category) };
 }
 
 /**
@@ -46,6 +66,7 @@ function clean(data: unknown): { topic: string; summary: string[]; tools: Learni
 export async function analyse(userId: string, raw: string, opts: { note?: string; retry?: boolean } = {}): Promise<LearningItem> {
   const link = parseLink(raw);
   if (!link) throw new LearnError("That doesn't look like a link.");
+  if (isPicturePost(link.url)) throw new LearnError("That's a picture post — add its screenshots instead.");
   const note = (opts.note || "").trim().slice(0, 6_000);
   const db = driveDb();
 
@@ -110,11 +131,13 @@ export async function analyse(userId: string, raw: string, opts: { note?: string
     .join("\n");
   let out: { data: unknown; provider: Provider } | null = null;
   let error: string | null = null;
+  const cats = await userCategories(userId);
+  const system = cats.length ? `${SYSTEM} The person's existing categories: ${cats.join(", ")}.` : SYSTEM;
   if (transcript || note || description.length > 60) {
-    out = await askJson(SYSTEM, material);
+    out = await askJson(system, material);
     if (!out) error = "The AI allowance is used up for today on all three services. Tap Try again tomorrow.";
   } else if (link.videoId) {
-    out = await askGeminiVideo(SYSTEM, `${material}\nNo transcript was available: watch the video.`, link.url);
+    out = await askGeminiVideo(system, `${material}\nNo transcript was available: watch the video.`, link.url);
     if (out) source = "gemini-video";
     else error = noCaptions ? "This video has no captions and Gemini couldn't watch it right now. Try again later." : "Couldn't read this video right now. Try again later.";
   } else {
@@ -141,12 +164,13 @@ export async function analyse(userId: string, raw: string, opts: { note?: string
     topic: ai?.topic || prev?.topic || "",
     summary: ai?.summary || prev?.summary || [],
     tools: ai?.tools || prev?.tools || [],
+    category: prev?.category || ai?.category || null, // your own choice sticks on Try again
     provider: out ? (source === "gemini-video" ? "Gemini (watched the video)" : PROVIDER_LABEL[out.provider]) : prev?.provider || null,
     status: ai && (ai.summary.length || ai.tools.length) ? "ready" : "failed",
     error: ai && (ai.summary.length || ai.tools.length) ? null : error || "The AI couldn't make a summary from this. Try again.",
   };
   const { data, error: dbErr } = await db.from("learning_items").upsert(row, { onConflict: "user_id,link_key" }).select(LEARNING_COLUMNS).single();
-  if (dbErr) throw new LearnError(/relation|does not exist|schema cache/i.test(dbErr.message) ? "Learning isn't set up yet — run supabase/learning.sql." : dbErr.message, 503);
+  if (dbErr) throw new LearnError(/column/i.test(dbErr.message) ? "Run supabase/learning-categories-screenshots.sql in Supabase." : /relation|does not exist|schema cache/i.test(dbErr.message) ? "Learning isn't set up yet — run supabase/learning.sql." : dbErr.message, 503);
   return data as LearningItem;
 }
 

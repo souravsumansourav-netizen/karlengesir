@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { driveDb } from "@/lib/drive/server";
 import { requireTrackerUser } from "@/lib/tracker/server";
 import { analyse, LearnError } from "@/lib/learning/analyse";
+import { withImageUrls } from "@/lib/learning/images";
 import { proxiesConfigured, supadataConfigured } from "@/lib/learning/transcript";
-import { LEARNING_COLUMNS, SUPADATA_FREE_CREDITS } from "@/lib/learning/types";
+import { LEARNING_COLUMNS, SUPADATA_FREE_CREDITS, type LearningItem } from "@/lib/learning/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -14,7 +15,7 @@ export async function GET() {
   if (auth instanceof NextResponse) return auth;
   const db = driveDb();
   const { data, error } = await db.from("learning_items").select(LEARNING_COLUMNS).eq("user_id", auth.userId).order("created_at", { ascending: false }).limit(500);
-  if (error) return NextResponse.json({ error: /relation|does not exist|schema cache/i.test(error.message) ? "Learning isn't set up yet — run supabase/learning.sql." : error.message }, { status: 503 });
+  if (error) return NextResponse.json({ error: /column/i.test(error.message) ? "Run supabase/learning-categories-screenshots.sql in Supabase." : /relation|does not exist|schema cache/i.test(error.message) ? "Learning isn't set up yet — run supabase/learning.sql." : error.message }, { status: 503 });
   // Supadata credits used this month (everyone's: it's one account).
   const month = new Date();
   month.setUTCDate(1);
@@ -22,7 +23,7 @@ export async function GET() {
   const { data: used } = await db.from("learning_items").select("supadata_credits").gt("supadata_credits", 0).gte("created_at", month.toISOString()).limit(5000);
   const credits = (used || []).reduce((a: number, r: { supadata_credits: number }) => a + (r.supadata_credits || 0), 0);
   return NextResponse.json({
-    items: data || [],
+    items: await withImageUrls(db, (data || []) as LearningItem[]),
     supadata: { configured: supadataConfigured(), used: credits, limit: Number(process.env.SUPADATA_MONTHLY_CREDITS) || SUPADATA_FREE_CREDITS },
     proxies: proxiesConfigured(),
   });
@@ -37,7 +38,8 @@ export async function POST(req: NextRequest) {
   if (!url) return NextResponse.json({ error: "Paste a link." }, { status: 400 });
   try {
     const item = await analyse(auth.userId, url, { note: typeof body.note === "string" ? body.note : "", retry: body.retry === true });
-    return NextResponse.json({ item });
+    const [withUrls] = await withImageUrls(driveDb(), [item]);
+    return NextResponse.json({ item: withUrls });
   } catch (e) {
     const status = e instanceof LearnError ? e.status : 500;
     console.error("POST /api/learning:", e);

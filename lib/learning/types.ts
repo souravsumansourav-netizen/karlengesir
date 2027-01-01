@@ -18,6 +18,10 @@ export interface LearningItem {
   topic: string;
   summary: string[];
   tools: LearningTool[];
+  /** AI-picked (or your own) group, e.g. "Video editing", "Local AI". */
+  category: string | null;
+  /** Screenshots you added (signed links from the API; storage paths in the table). */
+  images: string[];
   provider: string | null;
   status: "ready" | "failed";
   error: string | null;
@@ -25,6 +29,6 @@ export interface LearningItem {
 }
 
 export const LEARNING_COLUMNS =
-  "id, url, platform, title, author, thumbnail, note, transcript_source, topic, summary, tools, provider, status, error, created_at";
+  "id, url, platform, title, author, thumbnail, note, transcript_source, topic, summary, tools, category, images, provider, status, error, created_at";
 
 export const SUPADATA_FREE_CREDITS = 100;

@@ -6,6 +6,17 @@ export function firstUrl(text: string): string | null {
   return m ? m[0].replace(/[.,!?]+$/, "") : null;
 }
 
+/** YouTube picture / carousel posts (youtube.com/post/…, channel Community posts): nothing to transcribe. */
+export function isPicturePost(raw: string): boolean {
+  try {
+    const u = new URL(raw.trim());
+    const host = u.hostname.replace(/^(www\.|m\.)/, "");
+    return host === "youtube.com" && (/^\/post\//.test(u.pathname) || (/\/community$/.test(u.pathname) && u.searchParams.has("lb")));
+  } catch {
+    return false;
+  }
+}
+
 export function parseLink(raw: string): { url: string; platform: LearningPlatform; key: string; videoId: string | null } | null {
   let u: URL;
   try {
