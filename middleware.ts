@@ -37,6 +37,7 @@ const PUBLIC_PREFIXES = [
   "/sw.js",
   "/offline.html",
   "/api/cron/", // checks CRON_SECRET itself (called by Google Cloud Scheduler)
+  "/api/widget/", // read-only phone widget; checks WIDGET_TOKEN itself (404 otherwise)
 ];
 
 const DRIVE_PREFIXES = [
